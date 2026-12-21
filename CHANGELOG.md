@@ -21,6 +21,15 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Added
 
+- **`land-safely` runs a typecheck before tests** (`npm run typecheck`, else
+  `node_modules/.bin/tsc --noEmit` when a `tsconfig.json` exists), and its review
+  hand-off now lists the §10 failure classes to check.
+- **`adopt --check` notes a compiled repo whose "Before shipping" has no compile
+  step** (TypeScript, Rust, Go, .NET, JVM). Advisory; the score is unchanged.
+- **§7 rule 5:** skip host preview builds for docs-only commits, and fix a check
+  that fails on every PR instead of reading past it.
+- **§1:** Gotchas covers environment constraints the code can't show; a repo with
+  more than a handful of docs keeps a one-line-per-doc map in `AGENTS.md`.
 - **`pr-risk held [days]`** lists your open held PRs older than N days (default 7);
   the weekly `repo-audit-notify` notification now includes the count.
 - **§1 ship gate:** the static layer includes a compile/typecheck pass, and the

@@ -36,6 +36,8 @@ The traps. (Full past-incident write-ups live in [`docs/solutions/`](./docs/solu
 
 - The Stripe webhook must be registered in the dashboard pointing at `/api/webhooks/stripe`,
   or payments succeed but no order is created. See `docs/solutions/payments-webhook-missing.md`.
+- Environment: production runs from a container image built in CI — there is no git on
+  the host, so never "fix it on the server"; every change goes through a commit.
 
 ## Before shipping
 

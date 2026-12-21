@@ -92,6 +92,23 @@ push_state(){
   fi
 }
 
+# Advisory only — NOT a scored check (§1 static layer). A compiled stack whose
+# "## Before shipping" never names a compile/typecheck step ships compile errors
+# in files no test loads. Empty output means nothing to say.
+gate_compile(){
+  [ -f AGENTS.md ] || return 0
+  local stack=""
+  if   [ -f tsconfig.json ]; then stack="TypeScript"
+  elif [ -f Cargo.toml ];    then stack="Rust"
+  elif [ -f go.mod ];        then stack="Go"
+  elif ls ./*.csproj ./*.sln pom.xml build.gradle build.gradle.kts >/dev/null 2>&1; then stack="compiled"
+  fi
+  [ -n "$stack" ] || return 0
+  awk '/^## /{on=($0 ~ /^## Before shipping/)} on' AGENTS.md \
+    | grep -qiE 'tsc|typecheck|type-check|compile|build|cargo (check|clippy)|go vet|mvn|gradle' \
+    || echo "$stack repo, but AGENTS.md \"Before shipping\" has no compile step — add a typecheck/build line (STANDARD.md §1)"
+}
+
 fixlog_thin(){
   [ -d docs/solutions ] || return 0
   local f n=0 base
@@ -232,6 +249,12 @@ scorecard(){
       echo ""
       echo "   ${DIM}note: $thin — see STANDARD.md §2 for the required fields${RST}"
     fi
+    # Advisory, non-scoring (§1): a ship gate with no compile step.
+    local gc; gc="$(gate_compile)"
+    if [ -n "$gc" ]; then
+      echo ""
+      echo "   ${DIM}note: $gc${RST}"
+    fi
     # Advisory, non-scoring (§6): unpushed / unbacked work. Never affects the score.
     local push; push="$(push_state)"
     if [ -n "$push" ]; then
@@ -279,7 +302,9 @@ TODO: house rules an assistant should follow (naming, style, "don't touch X").
 
 ## Gotchas
 
-The traps. (Past-incident write-ups live in [docs/solutions/](docs/solutions/).)
+The traps — including environment constraints not visible in the code (a target
+machine with no git, a copy-only deploy). (Past-incident write-ups live in
+[docs/solutions/](docs/solutions/).)
 
 ## Before shipping
 

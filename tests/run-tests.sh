@@ -96,6 +96,15 @@ if command -v npm >/dev/null 2>&1; then
   git -C "$TMP/gaterepo-origin" show-ref -q --heads "refs/heads/land/failing-change" \
     && no "failing branch reached the remote" \
     || ok "nothing was pushed to the remote"
+  # a typecheck failure gates too: compile errors live in files no test loads
+  make_repo "$TMP/tcrepo-origin"
+  cd "$TMP" && git clone -q "$TMP/tcrepo-origin" tcrepo && cd tcrepo || exit 1
+  printf '{"name":"x","version":"0.0.0","scripts":{"test":"exit 0","typecheck":"exit 1"}}\n' > package.json
+  if "$BIN/land-safely" "type error" >/dev/null 2>&1; then
+    no "land-safely pushed despite a failing typecheck"
+  else
+    ok "land-safely aborts when npm run typecheck fails"
+  fi
 else
   echo "  - skipped (npm not installed)"
 fi
@@ -165,6 +174,15 @@ git add -A && git -c user.email=t@t.t -c user.name=t commit -qm init
 before_lvl="$("$BIN/adopt" --check --json 2>/dev/null | sed 's/.*"level":\([0-9]*\).*/\1/')"
 "$BIN/adopt" --check 2>/dev/null | grep -q 'no git remote' \
   && ok "checkup warns about a repo with no remote" || no "no unbacked-work note on a remoteless repo"
+# Advisory: a compiled stack whose ship gate never compiles gets a note (§1 static layer)
+printf '{}\n' > tsconfig.json
+printf '## Before shipping\n1. npm test\n' >> AGENTS.md
+"$BIN/adopt" --check 2>/dev/null | grep -q 'no compile' \
+  && ok "checkup notes a TS repo whose ship gate never compiles" || no "no compile-step note for tsconfig repo"
+printf '2. npx tsc --noEmit\n' >> AGENTS.md
+"$BIN/adopt" --check 2>/dev/null | grep -q 'no compile' \
+  && no "compile-step note fired though the gate runs tsc" || ok "no compile-step note once the gate runs tsc"
+rm tsconfig.json
 # adding a remote (still nothing pushed) → the note changes but the level does not
 git remote add origin "$TMP/nopush.git"
 after_lvl="$("$BIN/adopt" --check --json 2>/dev/null | sed 's/.*"level":\([0-9]*\).*/\1/')"

@@ -74,7 +74,9 @@ needs no instruction file at all.
 For the wider doc set an `AGENTS.md` routes to (runbooks, design docs, system
 notes), make discovery mechanical: open every doc with a dense summary in its
 first few lines, so an agent can `head` across the folder and pick the right
-file instead of loading them all. Note the convention in `AGENTS.md` — both so
+file instead of loading them all. Once a repo has more than a handful of docs,
+`AGENTS.md` also carries a one-line-per-doc map (`docs/runbook.md` — every
+command to run the suite) — "which doc has X?" should cost one read, not a search. Note the convention in `AGENTS.md` — both so
 agents rely on it when searching and so they keep the summary true when they
 edit the doc.
 
@@ -95,7 +97,9 @@ Build / dev / test commands. The ones you actually run.
 House style, naming, patterns to follow, orphaned code NOT to recreate.
 
 ## Gotchas
-The traps. (See docs/solutions/ for the full fix log.)
+The traps, including environment constraints an agent can't see from the code
+(a target machine with no git, a deploy that is copy-paste only). (See
+docs/solutions/ for the full fix log.)
 
 ## Before shipping
 The ship gate, in order: static → behavior → system. A failure stops the run.
@@ -800,6 +804,15 @@ Rules for any agent about to deploy:
    keychain / a secrets manager) lets deploys run headless with `--token` and avoids
    flipping the global CLI session to the wrong account. The fix for a wrong-account error
    is the *correct account's token*, not a bare `login` that mutates global state.
+
+5. **A red preview check must mean something.** A host that builds every push fails
+   docs-only PRs for reasons unrelated to them (a removed secret reference, a commit
+   author who isn't on the host's team), and a check that is always red trains everyone
+   to merge past red. Skip builds for docs-only commits (on Vercel, `vercel.json`:
+   `"ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)*.md' ':(exclude)docs/'"`
+   — exit 0 skips, any error still builds), and fix a check that fails on every PR
+   instead of learning to read past it. A commit author missing from the host team is
+   an account problem (rule 2), not a code one.
 
 If the account-check reports a mismatch, stop and switch accounts. Do not guess your way
 through auth.

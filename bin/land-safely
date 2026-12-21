@@ -114,8 +114,13 @@ if command -v gitleaks >/dev/null 2>&1 && [ -z "$dry" ]; then
     || { echo "🛑 gitleaks found a secret in the branch diff. Aborting."; exit 1; }
 else echo "  \$ gitleaks scan (branch diff)"; fi
 
-# 5. tests / lint if the repo defines them (gate — a failure aborts before push)
+# 5. typecheck / tests / lint if the repo defines them (gate — a failure aborts
+#    before push). Typecheck first: a compile error in a file no test loads
+#    passes the test suite (§1 static layer).
 if [ -f package.json ]; then
+  if grep -q '"typecheck"' package.json; then gate npm run typecheck --silent
+  elif [ -f tsconfig.json ] && [ -x node_modules/.bin/tsc ]; then gate node_modules/.bin/tsc --noEmit
+  fi
   ! grep -q '"test"' package.json || gate npm test --silent
   ! grep -q '"lint"' package.json || gate npm run lint --silent
 elif [ -f pyproject.toml ] || ls *_test.py test_*.py >/dev/null 2>&1; then
@@ -128,6 +133,13 @@ cat <<'HANDOFF'
   ── HAND-OFF: do these before the PR is trustworthy ──
   6. ADVERSARIAL REVIEW (fresh context):  /review   (or  /code-review high)
        fix obvious issues; escalate ambiguous/product calls to the human.
+       Check the classes agent code repeats (STANDARD §10):
+         · an error caught and dropped (silent send / silent "success")
+         · fail-open on missing config (unset secret ⇒ endpoint unguarded)
+         · time math in server-local time, not a named zone
+         · untrusted input rendered unescaped into HTML / email
+         · a client-supplied amount or ID trusted server-side
+         · a race "prevented" in app code where only a DB constraint holds
   7. E2E + EVIDENCE:  /verify  → run the app the way a user would; capture a
        screenshot / log / short clip proving the change works as intended.
        Put that evidence in the PR body.
