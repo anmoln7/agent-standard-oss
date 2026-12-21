@@ -8,7 +8,7 @@ the policy, and it outlives any given model generation.
 
 | Role | Pinned to | Used for |
 |------|-----------|----------|
-| orchestrator | your strongest model, max reasoning | plan, decompose, synthesize, judge |
+| orchestrator | your strongest model, default effort | plan, decompose, synthesize, judge |
 | deep-reasoner | a strong-reasoning model | architecture, hard debugging, algorithm design |
 | fast-worker | a cheap fast model | boilerplate, tests, formatting, simple edits |
 | peer engineer | a second vendor's agent CLI | whole problems that need a different perspective |
@@ -23,20 +23,21 @@ Keep your own real names in private config (§8), not here.
 | Task | Route to | Why | Example (dates fast) |
 |------|----------|-----|----------------------|
 | Writing / voice | highest-taste model | strongest sense of voice; finds the narrative in messy notes without flattening your point of view | GPT 5.6 Sol |
-| Data analysis | strongest-reasoning model | deliberate and methodical; learns your schemas and semantic layer; accuracy over speed | Opus 4.8 |
+| Data analysis | strongest-reasoning model | deliberate and methodical; learns your schemas and semantic layer; accuracy over speed | Opus |
 | Long-running work | best long-horizon model | holds a plan across many turns without losing the thread | Fable |
 | Everyday tasks | cheapest capable model | fast and sharp; the long tail of search / Q&A / synthesis doesn't need the top model | GLM 5.2 |
 
 ## Setup
 
-1. **Main model = orchestrator.** Set your strongest model as the main model with
-   reasoning effort at max (`/model`, then the effort setting).
+1. **Main model = orchestrator.** Set your strongest model as the main model
+   (`/model`) and start at its default reasoning effort. Raise effort only when
+   results on your own tasks improve enough to justify the cost.
 
 2. **Create the two role subagents** with `/agents`, each pinned to its model with
    a one-line charter:
    - **deep-reasoner** — "Use for reasoning-heavy phases: architecture, debugging
-     complex issues, algorithm design. Think thoroughly, return a concise
-     conclusion the orchestrator can act on."
+     complex issues, algorithm design. Return a concise conclusion
+     the orchestrator can act on."
    - **fast-worker** — "Use for mechanical tasks: boilerplate, tests, formatting,
      simple edits. Execute efficiently."
 
@@ -50,6 +51,8 @@ Keep your own real names in private config (§8), not here.
    ```markdown
    ## Orchestration workflow
    You are the orchestrator: plan, decompose, synthesize. Keep your own context lean.
+   - Small or tightly coupled work → do it yourself; delegate only sizeable,
+     independent pieces
    - Reasoning-heavy phases → deep-reasoner
    - Mechanical work → fast-worker
    - Fresh-perspective problems → the second-vendor CLI (backgrounded). Treat it
@@ -81,7 +84,7 @@ subscription pool it draws from:
 default_vendor: A            # the one-line switch: flip this when a pool runs dry
 
 roles:
-  orchestrator: { vendor: A, model: A-strong, effort: max }
+  orchestrator: { vendor: A, model: A-strong, effort: medium }  # raise only if results improve
   deep-reasoner: { vendor: A, model: A-strong, effort: high }
   fast-worker:   { vendor: B, model: B-cheap,  effort: low }
   peer:          { vendor: C, model: C-strong, effort: high }
@@ -124,7 +127,7 @@ don't retry into an empty pool. Reserve/reset details live in routing.local.yml.
 ## Why this shape works
 
 - The orchestrator's budget and context are the scarcest resources (§8). Spending
-  them on execution starves the planning and synthesis only it can do.
+  them on bulk execution starves the planning and synthesis only it can do.
 - Role charters make delegation automatic instead of per-prompt ceremony.
 - Blind parallel consultation on high-stakes calls avoids anchoring — a
   sequential second opinion inherits the first answer's frame.

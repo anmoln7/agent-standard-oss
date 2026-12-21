@@ -7,6 +7,7 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Fixed
 
+- **§10:** restored a missing line break that merged two bullets into one.
 - **`crew` skips a task when it cannot create a worktree.** For a repo with no
   commits the path came back empty, `cd ""` succeeded, and the agent started in
   whatever directory `crew` ran from (`/` under launchd).
@@ -45,6 +46,12 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Changed
 
+- **§8, §9, and the orchestration example: guidance tuned for current models.**
+  The orchestrator delegates only sizeable, independent work instead of all
+  execution; it starts at default reasoning effort instead of max; reasoning
+  depth is set by the effort setting, not "think thoroughly" prose; and a
+  delegated loop names the command that must pass instead of "self-review until
+  green". The ship gate and independent-review rules are unchanged.
 - **§1 skeleton: add `## Commit flow` and `## Diagrams` as conditional sections.**
   The published skeleton listed six sections, but nearly every repo using the
   standard grows a Commit-flow one-liner (deferring to §6) and a Diagrams pointer —

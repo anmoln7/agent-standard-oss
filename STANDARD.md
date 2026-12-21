@@ -870,11 +870,14 @@ is the policy for using it.
   result. Prefer token-efficient CLIs over MCP servers for this — measure a tool's
   agent ergonomics before adopting it.
 - **The orchestrator is the scarcest resource.** In an orchestrator/worker setup,
-  the top model plans, decomposes, and synthesizes — it does not burn its own
-  budget or context on execution. Pin role subagents with one-line charters: a
-  strong-reasoning worker for architecture and hard debugging ("think thoroughly,
-  return a concise conclusion the orchestrator can act on") and a cheap fast
-  worker for mechanical edits ("execute efficiently"). Protect the orchestrator's
+  the top model plans, decomposes, and synthesizes, and hands off execution that
+  is sizeable and independent. Small or tightly coupled work it does itself:
+  every subagent re-reads the context and reports back, so delegating a handful
+  of tool calls costs more than making them. Pin role subagents with one-line
+  charters: a strong-reasoning worker for architecture and hard debugging
+  ("return a concise conclusion the orchestrator can act on") and a cheap fast
+  worker for mechanical edits ("execute efficiently"). Set reasoning depth with
+  the effort setting, not with "think harder" prose. Protect the orchestrator's
   own provider more conservatively than the workers': a worker failure reroutes;
   an orchestrator budget failure strands the whole session.
 - **A second vendor is a peer, not a rubber stamp.** Treat a strong
@@ -911,8 +914,10 @@ are the state, context is scarce, and the user is not a polling target.
   anyway. Same for logs, diffs, and review transcripts: store them, summarize,
   link.
 - **Verification first.** Every delegated prompt starts by checking repo state and
-  its own assumptions before editing. A goal-shaped task loops plan → act → test →
-  self-review until green, and returns a converged result, never a draft.
+  its own assumptions before editing. A goal-shaped task names the
+  command that must pass, loops plan → act → test until it does, and returns a
+  converged result with that command's output, never a draft. Name the check; a
+  bare "double-check your work" adds turns without adding evidence.
 - **Reviews gate; absence is not approval.** Review risky work before it lands —
   and an *adversarial* pass that challenges the design (assumptions, tradeoffs,
   failure modes), not just the code, is worth as much as a plain one. A missing or
@@ -1178,7 +1183,8 @@ writing, when a human takes over.
   email; a client-supplied amount or ID trusted server-side; and a race
   "prevented" by an app-level check where only a database constraint holds.
   Each has a cheap check (grep for empty `catch`, a test with the env var
-  unset, a constraint in the schema) — use it before reaching for a rubric.- **Where nothing compiles, reconcile against a second source.** Every check
+  unset, a constraint in the schema) — use it before reaching for a rubric.
+- **Where nothing compiles, reconcile against a second source.** Every check
   above assumes an exit code: a type gate, a failing test, a schema mismatch.
   Point a harness at analysis instead — an incident trend, a cost breakdown, a
   usage query pulled through some MCP — and that whole apparatus is gone. There
