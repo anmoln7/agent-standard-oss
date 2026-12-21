@@ -44,6 +44,32 @@ out="$("$BIN/pr-risk" classify main)"
 [ "$(echo "$out" | tail -1)" = "routine" ] && ok "same signatures classify routine after 2 approvals" \
                                            || no "expected routine, got: $(echo "$out" | tail -1)"
 
+# ── pr-risk: approvals made on GitHub (not via pr-approve) still teach it ────
+# Fake gh: one merged held PR that added AGENTS.md, one open held PR from 2020,
+# one open un-held PR. Answers by argv shape, like the real CLI's subcommands.
+mkdir -p "$TMP/ghshim"
+cat > "$TMP/ghshim/gh" <<'GH'
+#!/bin/sh
+case "$*" in
+  "search prs"*--merged*)          printf 'o/held\t7\n' ;;
+  "search prs"*--state=open*)      printf 'o/old\t3\t2020-01-01T00:00:00Z\t<title>\no/fresh\t4\t2020-01-01T00:00:00Z\tt\n' ;;
+  "api repos/o/held/pulls/7/files"*) printf 'added\tAGENTS.md\t150\tfalse\n' ;;
+  "pr view 3 -R o/old"*)           echo "land-safely: NOVEL change" ;;
+  "pr view 4 -R o/fresh"*)         echo "lgtm" ;;
+esac
+GH
+chmod +x "$TMP/ghshim/gh"
+ghp(){ PATH="$TMP/ghshim:$PATH" "$BIN/pr-risk" "$@"; }
+ghp sync >/dev/null
+ghp sync >/dev/null   # second run must not double-count the same PR
+c="$(awk -F'\t' '$2=="agent-instructions"{print $1}' "$HOME/.config/agent-standard/known-patterns.tsv")"
+[ "$c" = "1" ] && ok "sync learns a held PR merged on GitHub, once" \
+               || no "expected agent-instructions=1 after two syncs, got '${c:-none}'"
+out="$(ghp held 7)"
+echo "$out" | grep -q 'o/old#3' && ! echo "$out" | grep -q 'o/fresh#4' \
+  && ok "held lists only open PRs carrying the land-safely marker" \
+  || no "held output wrong: $out"
+
 # ── wt: parallel hand-out must not share a worktree ──────────────────────────
 echo "wt:"
 make_repo "$TMP/wtrepo"

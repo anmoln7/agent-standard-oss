@@ -4,4 +4,6 @@ export PATH="/opt/homebrew/bin:/usr/bin:/bin:$PATH"
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 "$SELF_DIR/repo-audit" --quiet >/dev/null 2>&1
 count="$(cat "$HOME/.config/repo-audit/.last-count" 2>/dev/null || echo '?')"
-osascript -e "display notification \"$count issues — see ~/.config/repo-audit/latest-report.md\" with title \"repo-audit (weekly)\"" 2>/dev/null || true
+# PRs land-safely held for you more than a week: they rot silently otherwise.
+held="$("$SELF_DIR/pr-risk" held 7 2>/dev/null | grep -c '#')"
+osascript -e "display notification \"$count issues, $held held PRs >7d — see ~/.config/repo-audit/latest-report.md (pr-risk held)\" with title \"repo-audit (weekly)\"" 2>/dev/null || true

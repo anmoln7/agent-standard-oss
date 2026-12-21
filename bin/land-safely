@@ -146,6 +146,8 @@ if [ -n "$dry" ]; then
   echo "── land-safely (dry-run) done. ──"; exit 0
 fi
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Count held PRs you merged on GitHub since last time, so the verdict reflects them.
+"$SELF_DIR/pr-risk" sync >/dev/null 2>&1
 risk_report="$("$SELF_DIR/pr-risk" classify "origin/$default" 2>/dev/null)"
 verdict="$(echo "$risk_report" | tail -1)"
 echo ""
@@ -159,11 +161,13 @@ if [ "$verdict" = "routine" ]; then
     echo "  ⚠ auto-merge command failed — PR left open."
   fi
 else
-  gh pr edit "$branch_now" --add-label "needs-human" 2>/dev/null \
-    || gh label create needs-human --color FBCA04 --description "novel change; needs human review" 2>/dev/null
+  # Create the label if missing, THEN apply it (the old `edit || create` never
+  # applied it on a repo's first held PR). pr-risk sync/held find PRs by it.
+  gh label create needs-human --color FBCA04 --description "novel change; needs human review" >/dev/null 2>&1
+  gh pr edit "$branch_now" --add-label "needs-human" >/dev/null 2>&1
   gh pr comment "$branch_now" --body "🛑 **land-safely: NOVEL change — needs your review** (not auto-merged).
 $(echo "$risk_report" | grep '★')
-Approve to merge; once a pattern is approved 2× it auto-merges next time." 2>/dev/null
+Merge it (here or with \`pr-approve\`); once a pattern is approved 2× it auto-merges next time." 2>/dev/null
   echo "  ★ NOVEL → left open for you, labeled needs-human."
   echo "    Approve with:  pr-approve $branch_now   (merges + learns the pattern)"
 fi

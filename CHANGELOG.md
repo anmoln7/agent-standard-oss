@@ -5,6 +5,32 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- **`pr-risk` now learns approvals given on GitHub.** The pattern count only rose
+  through `pr-approve`, so a held PR merged in the GitHub UI or with `gh pr merge`
+  taught nothing and the same routine change stayed NOVEL forever. New
+  `pr-risk sync` finds your merged held PRs and counts each once (deduped in
+  `~/.config/agent-standard/learned-prs.txt`); `land-safely` runs it before
+  classifying. New `pr-risk learn-pr <owner/repo> <n>` reads signatures from
+  GitHub's file list, and `pr-approve` uses it, so approving from any branch
+  counts the right diff.
+- **`land-safely` applies the `needs-human` label on a repo's first held PR.**
+  The old `edit || create` created the missing label but never applied it.
+- **`pr-risk patterns` works with no local diff.**
+
+### Added
+
+- **`pr-risk held [days]`** lists your open held PRs older than N days (default 7);
+  the weekly `repo-audit-notify` notification now includes the count.
+- **§1 ship gate:** the static layer includes a compile/typecheck pass, and the
+  system layer for a visible change is a screenshot of the result.
+- **§9:** a decision the user already made goes into `AGENTS.md` the first time,
+  so no later session asks it again.
+- **§10:** a starter list of failure classes agents repeat (swallowed errors,
+  fail-open on missing config, local-time math, unescaped HTML, trusted client
+  amounts, app-level race checks), and a clock on held reviews.
+
 ### Changed
 
 - **§1 skeleton: add `## Commit flow` and `## Diagrams` as conditional sections.**

@@ -6,29 +6,37 @@
 #   pr-risk classify [base]    # print signatures + "routine"/"novel" (last line)
 #   pr-risk learn   [base]     # record this change's signatures as approved (+1 each)
 #   pr-risk patterns           # show the known-patterns log
+#   pr-risk learn-pr <owner/repo> <n>  # learn a PR's signatures from GitHub (once per PR)
+#   pr-risk sync               # learn every held PR you merged on GitHub (not via pr-approve)
+#   pr-risk held [days]        # list your open held PRs older than days (default 7)
 #
 # A signature is ROUTINE once it's been approved >= THRESHOLD times.
 # Log: ~/.config/agent-standard/known-patterns.tsv   (count <tab> signature)
+# PRs already counted: ~/.config/agent-standard/learned-prs.txt  (owner/repo#n)
+# A "held" PR is one land-safely left open: it carries MARKER in a comment
+# (and, since the label fix, the needs-human label).
 set -uo pipefail
 THRESHOLD=2
 LOG="$HOME/.config/agent-standard/known-patterns.tsv"
-mkdir -p "$(dirname "$LOG")"; touch "$LOG"
+SEEN="$HOME/.config/agent-standard/learned-prs.txt"
+MARKER="land-safely: NOVEL change"
+mkdir -p "$(dirname "$LOG")"; touch "$LOG" "$SEEN"
 
 base_default() {
   local d; d="$(git remote show origin 2>/dev/null | sed -n 's/.*HEAD branch: //p')"; echo "origin/${d:-main}"
 }
 
-# Derive pattern signatures from the diff — coarse "kind of change" tags, not exact files.
-signatures() {
-  local base="$1"
-  local names status add
-  names="$(git diff --name-only "$base"...HEAD 2>/dev/null)"
-  status="$(git diff --name-status "$base"...HEAD 2>/dev/null)"
+# Derive pattern signatures — coarse "kind of change" tags, not exact files.
+# Inputs: $1 file names (one per line), $2 status letters (A/M/D/R, one per line),
+# $3 total added lines, $4 "true" if a package.json diff adds a versioned dep.
+# Both the local-diff path and the GitHub path feed this one function.
+sigs_from() {
+  local names="$1" status="$2" add="$3" pkgdep="$4"
   [ -z "$names" ] && return
   {
     echo "$names" | grep -qiE '\.md$|/docs/'                                   && echo "docs"
     echo "$names" | grep -qiE 'lock|requirements\.txt|Cargo\.|go\.(mod|sum)|Gemfile' && echo "dep-change"
-    git diff "$base"...HEAD -- '*package.json' 2>/dev/null | grep -qE '^\+\s*"[^"]+":\s*"[\^~]?[0-9]' && echo "dep-change"
+    [ "$pkgdep" = "true" ]                                                     && echo "dep-change"
     echo "$names" | grep -qiE '\.env|config|next\.config|vercel\.json|netlify' && echo "config-or-env"
     echo "$names" | grep -qiE '\.sql$|prisma/|/migrations/'                    && echo "schema-migration"
     echo "$names" | grep -qiE '(^|/)(auth|middleware)'                         && echo "auth-change"
@@ -37,16 +45,99 @@ signatures() {
     echo "$names" | grep -qiE 'AGENTS\.md|CLAUDE\.md'                          && echo "agent-instructions"
     echo "$names" | grep -qiE '\.(tsx|jsx)$'                                   && echo "ui-component"
     echo "$status" | grep -qE '^(D|R)'                                         && echo "delete-or-rename"
-    # size signal
-    add="$(git diff --shortstat "$base"...HEAD 2>/dev/null | grep -oE '[0-9]+ insertion' | grep -oE '[0-9]+')"
     [ "${add:-0}" -gt 400 ] && echo "large-diff"
     echo "code-edit"   # always present as a catch-all baseline
   } | sort -u
 }
 
+signatures() {  # signatures <base> — from the local diff base...HEAD
+  local base="$1" add pkgdep=false
+  add="$(git diff --shortstat "$base"...HEAD 2>/dev/null | grep -oE '[0-9]+ insertion' | grep -oE '[0-9]+')"
+  git diff "$base"...HEAD -- '*package.json' 2>/dev/null | grep -qE '^\+\s*"[^"]+":\s*"[\^~]?[0-9]' && pkgdep=true
+  sigs_from "$(git diff --name-only "$base"...HEAD 2>/dev/null)" \
+            "$(git diff --name-status "$base"...HEAD 2>/dev/null | cut -c1)" "${add:-0}" "$pkgdep"
+}
+
+# gh_signatures <owner/repo> <n> — same tags, from GitHub's file list for the PR.
+gh_signatures() {
+  local files
+  files="$(gh api "repos/$1/pulls/$2/files" --paginate -q '.[] | [.status, .filename, (.additions|tostring),
+    ((.filename|endswith("package.json")) and ((.patch // "") | test("\\n\\+\\s*\"[^\"]+\":\\s*\"[\\^~]?[0-9]")) | tostring)] | @tsv' 2>/dev/null)"
+  [ -z "$files" ] && return
+  sigs_from "$(printf '%s\n' "$files" | cut -f2)" \
+            "$(printf '%s\n' "$files" | cut -f1 | sed 's/^removed/D/; s/^renamed/R/')" \
+            "$(printf '%s\n' "$files" | awk -F'\t' '{s+=$3} END{print s+0}')" \
+            "$(printf '%s\n' "$files" | cut -f4 | grep -qx true && echo true || echo false)"
+}
+
+bump() {  # bump <signatures> — +1 each signature in the log
+  local s c
+  while IFS= read -r s; do
+    [ -z "$s" ] && continue
+    c="$(count_for "$s")"; c="${c:-0}"; c=$((c+1))
+    # awk, not grep -P: BSD grep on macOS has no PCRE support.
+    awk -F'\t' -v s="$s" '$2!=s' "$LOG" > "$LOG.tmp"
+    printf '%d\t%s\n' "$c" "$s" >> "$LOG.tmp"; mv "$LOG.tmp" "$LOG"
+    echo "  learned: $s (now ${c}×)"
+  done <<< "$1"
+}
+
+# learn_pr <owner/repo> <n> — count a PR's approval exactly once.
+learn_pr() {
+  local id="$1#$2" sigs
+  grep -qxF "$id" "$SEEN" && return 0
+  sigs="$(gh_signatures "$1" "$2")"
+  [ -z "$sigs" ] && { echo "  ⚠ $id: no file list from GitHub — not counted"; return 1; }
+  echo "$id:"; bump "$sigs"
+  echo "$id" >> "$SEEN"
+}
+
 count_for() { awk -F'\t' -v s="$1" '$2==s{print $1}' "$LOG" | head -1; }
 
-cmd="${1:-classify}"; base="${2:-$(base_default)}"
+cmd="${1:-classify}"
+case "$cmd" in
+  patterns)
+    echo "Known patterns (count <tab> signature), threshold=$THRESHOLD:"
+    sort -rn "$LOG" | sed 's/^/  /'
+    exit 0
+    ;;
+  learn-pr)
+    [ $# -eq 3 ] || { echo "usage: pr-risk learn-pr <owner/repo> <n>"; exit 1; }
+    learn_pr "$2" "$3"; exit $?
+    ;;
+  sync)
+    # Approvals that happened on GitHub never ran pr-approve, so count them here.
+    # Search by label OR comment: GitHub's comment index misses some PRs.
+    { gh search prs --author=@me --merged --limit 200 --json repository,number \
+        -q '.[] | "\(.repository.nameWithOwner)\t\(.number)"' -- 'label:needs-human' 2>/dev/null
+      gh search prs --author=@me --merged --limit 200 --json repository,number \
+        -q '.[] | "\(.repository.nameWithOwner)\t\(.number)"' -- 'land-safely NOVEL in:comments' 2>/dev/null
+    } | sort -u | while IFS=$'\t' read -r repo n; do
+      [ -n "$repo" ] && learn_pr "$repo" "$n"
+    done
+    exit 0
+    ;;
+  held)
+    days="${2:-7}"
+    cutoff="$(date -u -v-"${days}"d +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
+           || date -u -d "$days days ago" +%Y-%m-%dT%H:%M:%SZ)"
+    found=0
+    # List, then check each PR's comments: exact, where comment search is not.
+    while IFS=$'\t' read -r repo n created title; do
+      [ -z "$repo" ] && continue
+      [[ "$created" < "$cutoff" ]] || continue
+      gh pr view "$n" -R "$repo" --json comments -q '.comments[].body' 2>/dev/null \
+        | grep -qF "$MARKER" || continue
+      echo "  $repo#$n  held since ${created%%T*}  $title"; found=1
+    done < <(gh search prs --author=@me --state=open --limit 200 \
+               --json repository,number,createdAt,title \
+               -q '.[] | "\(.repository.nameWithOwner)\t\(.number)\t\(.createdAt)\t\(.title)"' 2>/dev/null)
+    [ "$found" -eq 0 ] && echo "  no held PRs older than $days days."
+    exit 0
+    ;;
+esac
+
+base="${2:-$(base_default)}"
 sigs="$(signatures "$base")"
 [ -z "$sigs" ] && { echo "(no diff vs $base)"; echo "routine"; exit 0; }
 
@@ -68,18 +159,7 @@ case "$cmd" in
     fi
     ;;
   learn)
-    # increment each signature's count (called when you approve a PR)
-    while IFS= read -r s; do
-      c="$(count_for "$s")"; c="${c:-0}"; c=$((c+1))
-      # awk, not grep -P: BSD grep on macOS has no PCRE support.
-      awk -F'\t' -v s="$s" '$2!=s' "$LOG" > "$LOG.tmp"
-      printf '%d\t%s\n' "$c" "$s" >> "$LOG.tmp"; mv "$LOG.tmp" "$LOG"
-      echo "  learned: $s (now ${c}×)"
-    done <<< "$sigs"
+    bump "$sigs"   # called when you approve a PR from its own branch
     ;;
-  patterns)
-    echo "Known patterns (count <tab> signature), threshold=$THRESHOLD:"
-    sort -rn "$LOG" | sed 's/^/  /'
-    ;;
-  *) echo "usage: pr-risk classify|learn|patterns [base]"; exit 1 ;;
+  *) echo "usage: pr-risk classify|learn|patterns [base] | learn-pr <owner/repo> <n> | sync | held [days]"; exit 1 ;;
 esac

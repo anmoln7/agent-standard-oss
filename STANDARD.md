@@ -174,11 +174,17 @@ and a much cheaper thing to hear than a false green.
 **Order the gate in layers, and don't skip ahead.** List the ship gate as an
 ordered sequence, not a flat pile of commands:
 
-1. **Static** — it parses, types, lints. Cheap, fast, catches typos.
+1. **Static** — it parses, types, lints, and *compiles* where the stack has a
+   compiler (a typecheck pass is enough; the full production build can live in
+   the deploy gate). Cheap, fast, catches typos — and the compile errors (a
+   variable declared twice) in files no unit test happens to load.
 2. **Behavior** — the tests run and pass. This is where "it compiles" stops
    counting as evidence.
 3. **System** — the thing actually starts and does its job end to end: the
-   binary runs, the server answers, the script produces the file.
+   binary runs, the server answers, the script produces the file. For a change
+   a person *sees* (a page, a document, a rendered image), the evidence is a
+   screenshot of the result — "it renders" is a claim; the picture is the proof,
+   and it is what catches the missing image or the window that never opened.
 
 Each layer is only meaningful if the one below it passed, so **a failure at layer
 N stops the run — it doesn't get noted and skipped**. The ordering exists because
@@ -904,7 +910,10 @@ are the state, context is scarce, and the user is not a polling target.
 - **Continue, don't confirm.** Once scope is approved, keep working until the
   queue drains or a real blocker appears — never poll the user with "shall I
   continue?" prompts. Stop only for permissions, destructive or irreversible
-  actions without a plan default, or genuine product choices. Record non-blocking
+  actions without a plan default, or genuine product choices. A choice the user
+  has already made ("live bug → deploy without asking", "never touch the
+  credentials setup") is not a product choice: write it into `AGENTS.md` the
+  first time it's said, so no later session asks it again. Record non-blocking
   uncertainty in a file and proceed with the plan default. The queue itself must
   be readable by any agent — a committed `TODOS.md` or a tracker reachable by
   CLI, never a list that lives only in chat memory. Where the queue's state can
@@ -1146,7 +1155,17 @@ writing, when a human takes over.
   failures that keep recurring, and let new failure modes add new checks as they
   appear; a check nobody can trace to a real defect is upkeep you're paying for
   nothing.
-- **Where nothing compiles, reconcile against a second source.** Every check
+- **Start review from the failure classes agents keep repeating.** Before any
+  repo-specific history exists, these recur across agent-written code often
+  enough to check on every review: an error caught and dropped (the email that
+  fails silently, the redemption that "succeeds"); **fail-open on missing
+  config** — an endpoint left unguarded because its secret env var is unset,
+  where a missing secret must refuse, not allow; time math in server-local
+  time instead of a named zone; untrusted input rendered unescaped into HTML or
+  email; a client-supplied amount or ID trusted server-side; and a race
+  "prevented" by an app-level check where only a database constraint holds.
+  Each has a cheap check (grep for empty `catch`, a test with the env var
+  unset, a constraint in the schema) — use it before reaching for a rubric.- **Where nothing compiles, reconcile against a second source.** Every check
   above assumes an exit code: a type gate, a failing test, a schema mismatch.
   Point a harness at analysis instead — an incident trend, a cost breakdown, a
   usage query pulled through some MCP — and that whole apparatus is gone. There
@@ -1195,6 +1214,11 @@ writing, when a human takes over.
   is the signal you've left remix territory, and its plausible-sounding output
   deserves the hardest verification precisely there. Easy is a smell: when the
   work felt effortless, check what the effortlessness bought before trusting it.
+  The other half of a novelty gate is a clock: work held for human review must
+  be listed on a schedule and merged or closed (`pr-risk held` lists open held
+  PRs by age). A held change nobody revisits is a gate that quietly became a
+  wall — and an approval given outside the gate's tool must still teach it
+  (`pr-risk sync`), or the same routine change is held forever.
 
 ---
 

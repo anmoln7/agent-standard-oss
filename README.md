@@ -200,7 +200,8 @@ bin/                               reusable agent-workflow scripts (bash, no dep
   repo-audit                       read-only health report across your repos
   secrets-audit                    full-history secret scan of a repo, not just staged
   absence-check                    prove a "not found" — zero hits ≠ absent off the repo's own surface
-  pr-risk / pr-approve             classify a change routine vs novel; gate merges
+  pr-risk / pr-approve             classify a change routine vs novel; gate merges;
+                                   sync GitHub-side approvals; list stale held PRs
   land-safely                      first-pass agent code to a clean reviewed PR
   crew / wt                        run parallel agent tasks; manage git worktrees
                                    (worktree = a parallel checkout of the same repo)
