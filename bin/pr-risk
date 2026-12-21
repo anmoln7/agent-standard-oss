@@ -126,7 +126,9 @@ case "$cmd" in
     while IFS=$'\t' read -r repo n created title; do
       [ -z "$repo" ] && continue
       [[ "$created" < "$cutoff" ]] || continue
-      gh pr view "$n" -R "$repo" --json comments -q '.comments[].body' 2>/dev/null \
+      # Re-check state live: the search index lags a merge by minutes.
+      gh pr view "$n" -R "$repo" --json state,comments \
+        -q 'select(.state=="OPEN") | .comments[].body' 2>/dev/null \
         | grep -qF "$MARKER" || continue
       echo "  $repo#$n  held since ${created%%T*}  $title"; found=1
     done < <(gh search prs --author=@me --state=open --limit 200 \
