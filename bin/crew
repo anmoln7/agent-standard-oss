@@ -53,6 +53,12 @@ case "$cmd" in
       [ -n "$repo" ] || continue
       i=$((i+1))
       wtpath="$(cd "$repo" && "$WT" new)"
+      # No worktree (e.g. a repo with no commits yet) must stop the task: `cd ""`
+      # succeeds, so the agent would start wherever crew runs, which is / under launchd.
+      if [ -z "$wtpath" ] || [ ! -d "$wtpath" ]; then
+        echo "  ⚠ skipped [$(basename "$repo")]: could not create a worktree"
+        continue
+      fi
       # Write the prompt to a temp file — robust against #, newlines, quotes, etc.
       # (inlining it into the tmux command string truncates at '#' and breaks on newlines.)
       pf="$QDIR/task-$stamp-$i.prompt"

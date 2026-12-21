@@ -7,6 +7,9 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Fixed
 
+- **`crew` skips a task when it cannot create a worktree.** For a repo with no
+  commits the path came back empty, `cd ""` succeeded, and the agent started in
+  whatever directory `crew` ran from (`/` under launchd).
 - **`pr-risk` now learns approvals given on GitHub.** The pattern count only rose
   through `pr-approve`, so a held PR merged in the GitHub UI or with `gh pr merge`
   taught nothing and the same routine change stayed NOVEL forever. New

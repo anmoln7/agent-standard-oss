@@ -208,6 +208,28 @@ queued="$(grep -c . "$HOME/.config/agent-standard/crew/queue.tsv")"
 [ "$queued" = "0" ] && ok "cap of 0 (unlimited) drains the queue" \
                     || no "expected empty queue after unlimited run, got $queued"
 
+# A repo with no commits cannot give a worktree. The agent must not start at all:
+# with an empty path it used to start in crew's own cwd instead.
+mkdir -p "$TMP/agentshim"
+printf '#!/bin/sh\npwd >> "%s/agent-ran"\n' "$TMP" > "$TMP/agentshim/claude"
+cat > "$TMP/agentshim/tmux" <<'TM'
+#!/bin/sh
+# run what a new window would run, in the caller's cwd
+[ "$1" = new-window ] || exit 0
+for last; do :; done
+sh -c "$last" </dev/null >/dev/null 2>&1
+TM
+chmod +x "$TMP/agentshim/claude" "$TMP/agentshim/tmux"
+git init -q "$TMP/emptyrepo"
+PATH="$TMP/agentshim:$PATH" "$BIN/crew" add "$TMP/emptyrepo" "task" >/dev/null
+printf '%s' "" > "$TMP/agent-ran"
+out="$(cd "$TMP" && PATH="$TMP/agentshim:$PATH" SHELL=true "$BIN/crew" run 2>&1)"
+if echo "$out" | grep -q "skipped \[emptyrepo\]" && [ ! -s "$TMP/agent-ran" ]; then
+  ok "no worktree → task skipped, agent never starts"
+else
+  no "agent started without a worktree (in: $(cat "$TMP/agent-ran"))"
+fi
+
 # ── install.sh: one-liner installer ──────────────────────────────────────────
 echo "install.sh:"
 ROOT="$(cd "$BIN/.." && pwd)"
