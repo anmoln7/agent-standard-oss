@@ -5,6 +5,12 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ## [Unreleased]
 
+### Changed
+
+- **`STANDARD.md` is about a quarter shorter.** Repeated explanations are cut and each rule
+  is stated once, in its own section. Section numbers, headings, and check IDs are
+  unchanged.
+
 ### Fixed
 
 - **The documented syntax gate checks every script.** `bash -n a b c` parses only
