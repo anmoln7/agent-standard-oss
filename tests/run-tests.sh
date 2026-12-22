@@ -459,11 +459,23 @@ gate_files_fixture() {   # $1 = dir; a fixture with the real globbable trees
 
 gate_files_fixture "$TMP/gate-narrow"
 # the doc quietly stops claiming a directory CI still checks
-sed 's|^bash -n .*|bash -n bin/* install.sh templates/hooks/scripts/*.sh templates/git/hooks/pre-commit|' \
+sed 's|^(for f in bin/.*|(for f in bin/* install.sh templates/hooks/scripts/*.sh templates/git/hooks/pre-commit; do bash -n "$f"; done)|' \
   "$TMP/gate-narrow/AGENTS.md" > "$TMP/gate-narrow/A" && mv "$TMP/gate-narrow/A" "$TMP/gate-narrow/AGENTS.md"
 (cd "$TMP/gate-narrow" && bin/doc-gate-check) >/dev/null 2>&1
 [ "$?" -eq 1 ] && ok "a doc that covers fewer files than CI fails" \
   || no "narrowed doc coverage should fail"
+
+# `bash -n a b c` parses only a, so the documented command must loop. Run the
+# command exactly as AGENTS.md gives it, with a broken script that isn't first.
+gate_files_fixture "$TMP/gate-broken"
+doc_syntax="$(grep -m1 -E '^\(?(for f in bin|bash -n )' "$TMP/gate-broken/AGENTS.md")"
+(cd "$TMP/gate-broken" && bash -c "$doc_syntax") >/dev/null 2>&1 \
+  && ok "the documented syntax command passes on clean scripts" \
+  || no "documented syntax command should pass on a clean tree"
+echo 'if ((' >> "$TMP/gate-broken/install.sh"
+(cd "$TMP/gate-broken" && bash -c "$doc_syntax") >/dev/null 2>&1 \
+  && no "documented syntax command missed a broken script" \
+  || ok "the documented syntax command catches a broken script that isn't first"
 
 # run from another repo it must refuse, not silently report on its own tree:
 # a plausible "ok" about a repo the caller isn't looking at is the worst answer

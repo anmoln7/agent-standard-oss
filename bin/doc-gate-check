@@ -51,7 +51,7 @@ fi
 
 PAIRS='shellcheck|^shellcheck -S warning |^ *shellcheck -S warning '
 
-FILEPAIRS='bash -n|^bash -n |s/^bash -n //|^ *for f in bin/\* |s/.*for f in //; s/; do.*//'
+FILEPAIRS='bash -n|^(for f in bin/\* |s/.*for f in //; s/; do.*//|^ *for f in bin/\* |s/.*for f in //; s/; do.*//'
 
 status=0
 

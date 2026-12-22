@@ -7,6 +7,10 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Fixed
 
+- **The documented syntax gate checks every script.** `bash -n a b c` parses only
+  `a`, so the command in `AGENTS.md` passed whatever the other scripts contained.
+  It now loops, and a test runs the documented command against a broken script.
+  CI already looped and was not affected.
 - **§10:** restored a missing line break that merged two bullets into one.
 - **`crew` skips a task when it cannot create a worktree.** For a repo with no
   commits the path came back empty, `cd ""` succeeded, and the agent started in

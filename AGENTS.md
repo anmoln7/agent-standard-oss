@@ -42,7 +42,7 @@ the skeleton in [STANDARD.md §1](STANDARD.md#1-one-source-of-truth).
 
 ```bash
 tests/run-tests.sh                    # the test suite (isolated HOME + temp repos)
-bash -n bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/pre-commit
+(for f in bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/pre-commit; do bash -n "$f" || exit 1; done)
 shellcheck -S warning bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/pre-commit
 ```
 
