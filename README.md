@@ -45,6 +45,7 @@ agent-standard keeps instruction files **honest** with:
 - One source of truth ([§1](STANDARD.md#1-one-source-of-truth)): `AGENTS.md` is canonical; `CLAUDE.md` is a one-line `@AGENTS.md` include (or a symlink)
 - Scoped instruction files ([§1](STANDARD.md#1-one-source-of-truth)): subdirectory `AGENTS.md`s and path-scoped rules for
   context that belongs to one part of the repo, zero duplication with the root
+- A test for every instruction line ([§1](STANDARD.md#1-one-source-of-truth)): leave out what the code already shows, delete rules that change nothing
 - An in-repo fix log ([§2](STANDARD.md#2-docssolutions-the-fix-log)): `docs/solutions/`, one past bug or gotcha per file,
   each opening with a small metadata header (frontmatter) so entries are searchable
 - Anti-drift sync contracts ([§3](STANDARD.md#3-anti-drift-sync-contracts)): a `## Keep in sync` block naming the file pairs that must agree

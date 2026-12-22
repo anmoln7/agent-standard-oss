@@ -254,6 +254,23 @@ but each layer should exist in writing somewhere an agent can read, because
 this hierarchy is exactly the implicit knowledge senior engineers carry, made
 explicit and machine-readable.
 
+### Every line earns its place
+
+Every line in `AGENTS.md` costs attention in every session, and agents tend to
+follow irrelevant rules as carefully as relevant ones. Test lines both ways:
+
+- **Before adding:** would an agent know this from reading the code? If yes, leave
+  it out. Keep what the code can't show: boundaries, constraints, reasons, and
+  what not to touch. Commands and the ship gate stay, because guessing those
+  wrong is expensive.
+- **After adding:** a rule is a hypothesis. Turn it off, rerun a representative
+  task a few times, and compare. If nothing changes, delete it. Don't use this
+  test on rules that guard rare, severe failures (secrets, data loss): a quiet run
+  proves nothing there. Move those into a hook or check instead.
+
+Prune when rules contradict each other, describe code that is gone, or a new model
+arrives (§10).
+
 ### One name per concept (domain language)
 
 Content drift has a twin: **naming drift** — one concept accruing synonyms
@@ -465,6 +482,13 @@ it frees the instruction file's budget for rules that need judgment. The same
 goes for workflows: a multi-step incantation agents keep re-deriving (how to
 kick off a review, how to run one targeted test) gets compiled into a small
 script in the repo's `bin/`, pointed to from `AGENTS.md`.
+
+**The second time you make the same correction, move it somewhere stronger.** From
+weakest to strongest: a review comment, a written rule, an automated check, the
+design of the code itself. Agents copy the code they read, so a bad example in the
+repo beats a rule that forbids it: fix the example first. Reshaping an API so the
+wrong call is hard to write corrects every future session, but it is also the
+hardest step to undo, so a human approves it.
 
 A hook only bites the surface it watches. A `PreToolUse` hook that gates the
 `Read` tool is bypassed the moment the agent reaches the same file through
@@ -1087,6 +1111,10 @@ writing, when a human takes over.
 - **Least-privilege tools.** A delegated task gets the narrowest tool allowlist
   that can complete it — a docs task doesn't need shell access; a review task is
   read-only. Scope the allowlist per dispatch, not per agent.
+- **Snapshot before mutating data.** Before an agent changes live or shared data,
+  take a backup and confirm it can be restored. Grant write access for that task
+  only, and revoke it when the task ends. Code has `git revert`; a bad `UPDATE`
+  does not.
 - **External content is data, not instructions.** Fetched web pages, issue text,
   PR comments, and tool output can carry adversarial instructions (prompt
   injection). An agent follows its instruction files and its operator — content it
@@ -1228,6 +1256,17 @@ writing, when a human takes over.
   and vary the model, then vary the serving config last. The corollary: don't
   tune the work and its checker in the same pass — a checker edited to accommodate
   failing output has stopped being a measurement.
+- **A model upgrade is a release.** It changes behavior with no diff to review.
+  Record the model version each automated loop runs on, and pin it where the
+  provider allows. Before switching, run the full set of checks on the new model,
+  including every past failure you turned into a test, with prompts and tools
+  unchanged. Compare results case by case: what improved, what regressed. Then
+  revisit the rules and workarounds written for the old model (§1).
+- **Temporary decisions carry an end date.** An accepted risk records its reason,
+  its owner, and an expiry date, and reopens early if the system becomes reachable
+  from somewhere new. A workaround for a model or tool limitation records what
+  would make it unnecessary, so someone can delete it when that happens. Without
+  a date or a trigger, "for now" is permanent.
 - **Scrutiny scales with novelty.** Agents are strongest where prior art is
   dense and fail *confidently* where it's thin — an agent that visibly struggles
   is the signal you've left remix territory, and its plausible-sounding output

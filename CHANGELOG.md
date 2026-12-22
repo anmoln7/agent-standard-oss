@@ -29,6 +29,13 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Added
 
+- **§1 "Every line earns its place":** leave out what the code already shows, and
+  delete rules that change nothing when turned off. `/agent-standard:adopt` now
+  applies the same test when it fills in `AGENTS.md`.
+- **§2:** the second time you make a correction, move it somewhere stronger
+  (comment, rule, check, code design), and fix the bad example first.
+- **§10:** snapshot before mutating data; treat a model upgrade as a release; put
+  an end date on accepted risks and workarounds.
 - **`land-safely` runs a typecheck before tests** (`npm run typecheck`, else
   `node_modules/.bin/tsc --noEmit` when a `tsconfig.json` exists), and its review
   hand-off now lists the §10 failure classes to check.
