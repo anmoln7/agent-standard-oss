@@ -62,6 +62,19 @@ if [ "$own" = "$act" ]; then
   exit 0
 fi
 
+# The active account is only a default: a credential helper or a gh wrapper may pick
+# the owner per repo. Ask git and gh who they log in as before calling it a mismatch.
+git_user="$own"
+case "$(git remote get-url --push origin)" in https://*)
+  git_user="$(printf 'protocol=https\nhost=github.com\npath=%s/x.git\n\n' "$own" \
+    | GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true git credential fill 2>/dev/null \
+    | sed -n 's/^username=//p')" ;;
+esac
+if [ "$git_user" = "$own" ] && [ "$(gh api user -q .login 2>/dev/null)" = "$own" ]; then
+  echo "✓ git and gh use '$own' for $(basename "$repo") — good to push (active default: $act)"
+  exit 0
+fi
+
 echo "⚠ ACCOUNT MISMATCH"
 echo "   repo owner:     $own"
 echo "   gh active:      $act"

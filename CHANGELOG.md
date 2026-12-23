@@ -22,6 +22,9 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Fixed
 
+- **`gh-check` accepts per-repo logins.** It only compared the active `gh` account, so
+  a credential helper that already picks the repo's owner was reported as a mismatch
+  and `land-safely` aborted. It now asks git and `gh` who they log in as.
 - **The documented syntax gate checks every script.** `bash -n a b c` parses only
   `a`, so the command in `AGENTS.md` passed whatever the other scripts contained.
   It now loops, and a test runs the documented command against a broken script.

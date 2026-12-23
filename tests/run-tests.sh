@@ -733,6 +733,25 @@ line="$("$BIN/absence-check" --controls "$cors_repo" | awk '$1=="secrets-mgr"{pr
   && ok "a real CREDENTIALS_PATH token still confirms secrets" \
   || no "CREDENTIALS_PATH should confirm secrets, got: $line"
 
+# ── gh-check: judge who git and gh log in as, not which account is active ────
+echo "gh-check:"
+make_repo "$TMP/ownerrepo"
+git remote add origin https://github.com/owner-b/x.git
+mkdir -p "$TMP/ghshim"
+cat > "$TMP/ghshim/gh" <<'SHIM'
+#!/bin/bash
+case "$1 $2" in
+  "auth status") printf '  Logged in to github.com account owner-a (keyring)\n  - Active account: true\n' ;;
+  "api user")    echo "$FAKE_LOGIN" ;;
+esac
+SHIM
+chmod +x "$TMP/ghshim/gh"
+git config credential.helper '!f(){ echo username=$FAKE_GIT; echo password=x; }; f'
+check(){ FAKE_GIT="$1" FAKE_LOGIN="$2" PATH="$TMP/ghshim:$PATH" "$BIN/gh-check" >/dev/null 2>&1; }
+check owner-b owner-b && ok "passes when git and gh both use the owner" || no "per-repo login reported as mismatch"
+check owner-a owner-b && no "wrong git login accepted" || ok "fails when git uses another account"
+check owner-b owner-a && no "wrong gh login accepted" || ok "fails when gh uses another account"
+
 # ── friction: repeats group, closes stick, and a returning problem is flagged ─
 echo "friction:"
 make_repo "$TMP/fricrepo"
