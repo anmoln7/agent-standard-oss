@@ -94,7 +94,7 @@ case "$cmd" in
   list)
     case "${1:-}" in ''|--all) ;; *) usage ;; esac
     awk -F'\t' -v all="${1:-}" '
-      function rank(p) { return p=="high" ? 3 : p=="medium" ? 2 : 1 }
+      function rank(p) { return p=="high" ? 3 : p=="medium" ? 2 : p=="low" ? 1 : 0 }
       $2=="report" {
         i=$3; if (!(i in n)) order[++k]=i
         if (closed[i]) { back[i]=1; closed[i]=0 }

@@ -758,6 +758,8 @@ id="$(echo "$out" | awk '/timeout/{print $1}' | head -1)"
 "$BIN/friction" log "$id" >/dev/null
 "$BIN/friction" list | grep -q "$id.*came back after a fix" \
   && ok "a closed problem that returns is flagged" || no "returning problem not flagged"
+"$BIN/friction" log "small thing" -p low >/dev/null
+"$BIN/friction" list | grep -q '1x  low  small thing' && ok "a low priority is shown" || no "low priority not shown"
 "$BIN/friction" log "x y" -p urgent >/dev/null 2>&1 && no "bad priority accepted" || ok "a bad priority is refused"
 "$BIN/friction" log 00000000 >/dev/null 2>&1 && no "unknown id logged as a title" || ok "an unknown id is refused"
 "$BIN/friction" log "-w" "oops" >/dev/null 2>&1 && no "missing title accepted" || ok "a missing title is refused"
