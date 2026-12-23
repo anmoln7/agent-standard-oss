@@ -13,6 +13,11 @@ All notable changes to agent-standard are documented here. Versions follow
   is stated once, in its own section. Section numbers, headings, and check IDs are
   unchanged.
 
+### Removed
+
+- **Two proposals that were already applied:** `bidirectional-model-routing.md` (now §8)
+  and `derived-status-drift.md` (now §3, §4, and §9).
+
 ### Fixed
 
 - **The documented syntax gate checks every script.** `bash -n a b c` parses only

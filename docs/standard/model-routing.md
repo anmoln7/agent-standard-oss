@@ -23,7 +23,8 @@ is the policy for using it.
 - **Escalation runs both ways.** Route by the step, not the task around it.
   Schema-bound steps (picking a tool, filling its arguments, extracting a field,
   updating workflow state) reward adherence to a contract, not depth of reasoning. A smaller model often holds a
-  schema more tightly, and in a loop its brevity compounds into real savings. Keep
+  schema more tightly, and in a loop its brevity compounds into real savings. (This is
+  reasoning, not a benchmark result; measure it on your own workflow.) Keep
   the strong model where an error propagates: the initial decomposition, the final
   synthesis, anything every later step depends on. Where the routing is unclear,
   prefer the smarter model per the tie-break order.

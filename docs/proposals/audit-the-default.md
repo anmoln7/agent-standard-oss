@@ -3,7 +3,6 @@ status: draft
 target: STANDARD.md §10 (Guardrails and recovery)
 date: 2026-08-08
 tags: [stop-condition, defaults, sandbox, autonomy, guardrails]
-see_also: bidirectional-model-routing.md
 ---
 
 # Proposal: audit the default, not just the policy
