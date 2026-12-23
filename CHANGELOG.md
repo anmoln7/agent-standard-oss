@@ -17,6 +17,8 @@ All notable changes to agent-standard are documented here. Versions follow
 
 - **Two proposals that were already applied:** `bidirectional-model-routing.md` (now §8)
   and `derived-status-drift.md` (now §3, §4, and §9).
+- **The draft proposal `audit-the-default.md`:** its proposed rules are now one
+  §10 bullet. Its background notes and framework case study were dropped.
 
 ### Fixed
 
@@ -43,8 +45,11 @@ All notable changes to agent-standard are documented here. Versions follow
 ### Added
 
 - **`/agent-standard:verify`:** runs the ship gate, gets an independent review, fixes
-  what it finds, and repeats, for at most three rounds. It ends with evidence and never
-  merges on its own.
+  what it finds, and repeats, for at most three rounds. It never runs a
+  command with live effects (a `npm test` that sends email), and it reports "not
+  verified" if a check was skipped with no substitute.
+- **§10:** an unset limit is still a policy; compare yours with the tool's defaults, and
+  confirm each guard works on the machine that runs the loop.
 - **§9:** close the check-fix-recheck loop with an exit the author can't grant itself,
   and move a manual check closer to the work as it proves itself.
 - **§1 "Every line earns its place":** leave out what the code already shows, and

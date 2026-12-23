@@ -842,6 +842,14 @@ writing, when a human takes over.
      ("two consecutive failures", "wants a new dependency") — not a vibe.
 
   §9's "continue, don't confirm" is only safe once these are explicit.
+- **An unset limit is still a policy, written by the tool's vendor.** Agent
+  frameworks, CI runners, and harnesses ship their own answers to the five questions
+  above, and an empty field often means no turn cap, no spend cap, no sandbox, and no
+  check on the result. Compare your policy with what the tool does when each field is
+  absent, and set every field that falls short: a guard that exists but is off protects
+  nobody. Then confirm each guard works *on the machine that runs the loop*: a
+  sandbox may exist only on Linux, and some tools carry on without it. Choose the
+  setting that refuses to start when a guard is missing.
 - **Some actions are gated by default, not by policy.** These look routine in a diff,
   but their cost lands elsewhere and is hard to undo. Unless the repo has granted
   standing permission, an agent proposes and stops for:
