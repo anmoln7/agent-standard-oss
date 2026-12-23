@@ -44,6 +44,10 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Added
 
+- **`friction`:** log what tripped an agent up even when it found a workaround, list
+  repeats first, and close a problem with its fix. One that returns is marked. The log
+  is a private local file. `crew` now asks its agents to use it.
+- **§2 "Log the friction you got past":** fix the source the second time it appears.
 - **`/agent-standard:verify`:** runs the ship gate, gets an independent review, fixes
   what it finds, and repeats, for at most three rounds. It never runs a
   command with live effects (a `npm test` that sends email), and it reports "not

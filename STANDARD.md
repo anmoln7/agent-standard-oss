@@ -388,6 +388,14 @@ repo beats a rule that forbids it: fix the example first. Reshaping an API so th
 wrong call is hard to write corrects every future session, but it is also the
 hardest step to undo, so a human approves it.
 
+**Log the friction you got past.** A missing tool, a broken hook, or a stale command
+that an agent works around leaves no trace: the job succeeds and the next one pays
+again. Record it when it happens, with the workaround, even if nothing failed
+(`friction log`). Keep that log out of the repo, because reports name paths and
+accounts. Fix the source the second time a problem appears, then close it; one that
+comes back means the fix didn't hold. A human picks fixes that touch logins, hooks, or
+settings.
+
 **Guard every surface that reaches the capability.** A hook on the `Read` tool is
 bypassed the moment the agent runs `cat` in `Bash`, and an agent under a blocked
 path will find the cheapest way around it. Pair the two gates, and let targeted

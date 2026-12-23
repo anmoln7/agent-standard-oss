@@ -1,0 +1,124 @@
+#!/bin/bash
+# friction — log what tripped an agent up, even when it worked around it. A job
+# that recovers looks clean, so the same paper cut slows every later run unseen.
+#
+#   friction log "<title>" [-w "<workaround>"] [-p low|medium|high]
+#   friction log <id>      [-w ...] [-p ...]   # it happened again
+#   friction list [--all]                      # open problems, most frequent first
+#   friction close <id> "<what fixed it>"
+#
+# The same title (ignoring case and punctuation) is the same problem. A closed one
+# that is logged again reopens and is marked: the fix did not hold.
+#
+# WRITES one private, append-only file, never the repo: reports can name paths and
+# accounts. Do not log secrets. Override the location with AGENT_STD_FRICTION_LOG,
+# and the detected agent with FRICTION_ENGINE.
+set -uo pipefail
+umask 077
+LOG="${AGENT_STD_FRICTION_LOG:-$HOME/.config/agent-standard/friction.tsv}"
+mkdir -p "$(dirname "$LOG")" && touch "$LOG" || { echo "friction: cannot write $LOG" >&2; exit 1; }
+
+usage(){ sed -n '5,8p' "$0" | sed 's/^# *//' >&2; exit 1; }
+clean(){ printf '%s' "$1" | tr '\t\r\n' '   ' | sed -E 's/  +/ /g; s/^ //; s/ $//'; }
+
+# id = checksum of the normalized title, so parallel agents need no shared counter.
+id_for(){
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:alnum:]' ' ' \
+    | sed 's/^ //; s/ $//' | cksum | awk '{printf "%08x", $1}'
+}
+
+# resolve <id or unique prefix> → "id<TAB>title"; fails on none or several.
+resolve(){
+  awk -F'\t' -v p="$1" '
+    $2=="report" && index($3,p)==1 { t[$3]=$9 }
+    END { for (i in t) { n++; r=i "\t" t[i] } if (n==1) print r; else exit 1 }' "$LOG"
+}
+
+repo_name(){ # the main repo's name, also from inside a worktree
+  local d; d="$(git rev-parse --git-common-dir 2>/dev/null)" || { echo "-"; return; }
+  d="$(cd "$d" && pwd -P)"
+  case "$d" in */.git) d="${d%/.git}" ;; esac
+  basename "$d"
+}
+
+engine(){
+  if   [ -n "${FRICTION_ENGINE:-}" ]; then echo "$FRICTION_ENGINE"
+  elif [ -n "${CLAUDECODE:-}" ]; then echo claude
+  elif [ -n "${CODEX_THREAD_ID:-}${CODEX_SANDBOX:-}" ]; then echo codex
+  elif [ -n "${CURSOR_AGENT:-}" ]; then echo cursor
+  else echo unknown; fi
+}
+
+# Columns: date  event  id  repo  engine  machine  priority  workaround|fix  title
+write(){
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%F)" "$1" "$2" \
+    "$(clean "$(repo_name)")" "$(clean "$(engine)")" "$(hostname | cut -d. -f1)" \
+    "$3" "$4" "$5" >> "$LOG"
+}
+
+cmd="${1:-list}"; [ $# -eq 0 ] || shift
+case "$cmd" in
+  log)
+    what="$(clean "${1:-}")"; [ $# -eq 0 ] || shift
+    case "$what" in ''|-*) usage ;; esac
+    work=""; pri=medium
+    while [ $# -gt 0 ]; do
+      [ $# -ge 2 ] || usage
+      case "$1" in
+        -w) work="$(clean "$2")" ;;
+        -p) pri="$2" ;;
+        *)  usage ;;
+      esac
+      shift 2
+    done
+    case "$pri" in low|medium|high) ;; *) echo "friction: priority is low, medium, or high" >&2; exit 1 ;; esac
+    if printf '%s' "$what" | grep -qE '^[0-9a-f]{4,8}$' && found="$(resolve "$what")"; then
+      id="${found%%	*}"; title="${found#*	}"
+    elif printf '%s' "$what" | grep -qE '^[0-9a-f]{8}$'; then
+      echo "friction: no report with id $what" >&2; exit 1
+    else
+      id="$(id_for "$what")"; title="$what"
+      [ "$id" != "$(id_for "")" ] || usage
+    fi
+    write report "$id" "$pri" "${work:--}" "$title" || exit 1
+    n="$(awk -F'\t' -v i="$id" '$2=="report" && $3==i' "$LOG" | grep -c .)"
+    echo "logged $id (seen $n time(s)): $title"
+    [ "$n" -lt 2 ] || echo "  seen before: fix it at the source, then: friction close $id \"<fix>\""
+    ;;
+  close)
+    fix="$(clean "${2:-}")"; { [ -n "${1:-}" ] && [ -n "$fix" ]; } || usage
+    found="$(resolve "$1")" || { echo "friction: '$1' matches no single report" >&2; exit 1; }
+    write close "${found%%	*}" - "$fix" "${found#*	}" || exit 1
+    echo "closed ${found%%	*}: ${found#*	}"
+    ;;
+  list)
+    case "${1:-}" in ''|--all) ;; *) usage ;; esac
+    awk -F'\t' -v all="${1:-}" '
+      function rank(p) { return p=="high" ? 3 : p=="medium" ? 2 : 1 }
+      $2=="report" {
+        i=$3; if (!(i in n)) order[++k]=i
+        if (closed[i]) { back[i]=1; closed[i]=0 }
+        n[i]++; reports++; title[i]=$9; last[i]=$1
+        if (rank($7) > rank(pri[i])) pri[i]=$7
+        if ($8 != "-") { work[i]=$8; worked++ }
+        if (!((i,$4) in seen)) { seen[i,$4]=1; repos[i]=repos[i] (repos[i] ? ", " : "") $4 }
+      }
+      $2=="close" { closed[$3]=1; fix[$3]=$8 }
+      END {
+        for (j=1; j<=k; j++) closed[order[j]] ? shut++ : open++
+        printf "%d open, %d closed. %d of %d reports had a workaround.\n", open, shut, worked, reports
+        # insertion sort: most frequent first, then priority
+        for (a=2; a<=k; a++) { v=order[a]
+          for (b=a-1; b>0 && (n[order[b]]<n[v] || (n[order[b]]==n[v] && rank(pri[order[b]])<rank(pri[v]))); b--) order[b+1]=order[b]
+          order[b+1]=v }
+        for (j=1; j<=k; j++) { i=order[j]
+          if (closed[i] && !all) continue
+          printf "\n%s  %dx  %s  %s%s\n", i, n[i], pri[i], title[i], closed[i] ? "  [closed]" : back[i] ? "  [came back after a fix]" : ""
+          printf "          %s, last %s\n", repos[i], last[i]
+          if (work[i]) printf "          workaround: %s\n", work[i]
+          if (fix[i])  printf "          fix: %s\n", fix[i]
+        }
+      }' "$LOG"
+    ;;
+  *) usage ;;
+esac

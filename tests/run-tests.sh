@@ -733,6 +733,42 @@ line="$("$BIN/absence-check" --controls "$cors_repo" | awk '$1=="secrets-mgr"{pr
   && ok "a real CREDENTIALS_PATH token still confirms secrets" \
   || no "CREDENTIALS_PATH should confirm secrets, got: $line"
 
+# ── friction: repeats group, closes stick, and a returning problem is flagged ─
+echo "friction:"
+make_repo "$TMP/fricrepo"
+git worktree add -q "$TMP/fricwt" -b fricwt
+F="$HOME/.config/agent-standard/friction.tsv"
+"$BIN/friction" log "No \`timeout\` on macOS" -w "wrote a loop" >/dev/null
+"$BIN/friction" log "Hook is broken" -p high >/dev/null
+out="$(cd "$TMP/fricwt" && "$BIN/friction" log "no timeout on MACOS!" -w "$(printf 'tab\there\nnewline')")"
+echo "$out" | grep -q 'seen 2 time' && ok "titles that differ only in case or punctuation group" \
+  || no "titles should group, got: $out"
+[ "$(awk -F'\t' 'NF!=9' "$F" | grep -c .)" = 0 ] && [ "$(grep -c . "$F")" = 3 ] \
+  && ok "tabs and newlines in a report cannot break the log" || no "log rows malformed"
+[ "$(awk -F'\t' '$4!="fricrepo"' "$F" | grep -c .)" = 0 ] \
+  && ok "a worktree reports the main repo's name" || no "worktree repo name wrong"
+out="$("$BIN/friction" list)"
+echo "$out" | head -1 | grep -q '^2 open, 0 closed. 2 of 3 reports had a workaround' \
+  && [ "$(echo "$out" | grep -E '^[0-9a-f]{8}' | head -1 | grep -c '2x')" = 1 ] \
+  && ok "list counts reports and puts the most frequent first" || no "list wrong: $out"
+id="$(echo "$out" | awk '/timeout/{print $1}' | head -1)"
+"$BIN/friction" close "$id" >/dev/null 2>&1 && no "close must require the fix" || ok "close requires the fix"
+"$BIN/friction" close "${id:0:6}" "added a wrapper" >/dev/null
+"$BIN/friction" list | grep -q "$id" && no "closed problem still listed" || ok "a closed problem leaves the list"
+"$BIN/friction" log "$id" >/dev/null
+"$BIN/friction" list | grep -q "$id.*came back after a fix" \
+  && ok "a closed problem that returns is flagged" || no "returning problem not flagged"
+"$BIN/friction" log "x y" -p urgent >/dev/null 2>&1 && no "bad priority accepted" || ok "a bad priority is refused"
+"$BIN/friction" log 00000000 >/dev/null 2>&1 && no "unknown id logged as a title" || ok "an unknown id is refused"
+"$BIN/friction" log "-w" "oops" >/dev/null 2>&1 && no "missing title accepted" || ok "a missing title is refused"
+mode="$(stat -c %a "$F" 2>/dev/null || stat -f %Lp "$F")"
+[ "$mode" = 600 ] && ok "the log is readable only by its owner" || no "log mode is $mode"
+[ -z "$(git -C "$TMP/fricrepo" status --porcelain)" ] && ok "the repo is untouched" || no "friction wrote to the repo"
+: > "$F"; for n in 1 2 3 4 5 6 7 8; do "$BIN/friction" log "parallel report" >/dev/null & done; wait
+[ "$(awk -F'\t' 'NF==9' "$F" | grep -c .)" = 8 ] && ok "parallel agents do not lose reports" || no "parallel writes lost"
+grep -q "/friction log" "$HOME"/.config/agent-standard/crew/*.prompt \
+  && ok "crew tells its agents to log friction" || no "crew prompt lacks friction"
+
 echo ""
 echo "passed: $pass, failed: $fail"
 [ "$fail" -eq 0 ]

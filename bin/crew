@@ -79,6 +79,11 @@ The -m value is the commit subject; keep it short and do not paste the full
 instructions into it. That opens a PR (auto-merges if routine, or leaves it for
 human review if novel).
 Do not push directly; do not edit unrelated files.
+
+If the environment trips you up (a missing tool, a broken hook, a stale doc), log it
+even if you get past it, with no secrets in the text:
+  $(printf %q "$SELF_DIR/friction") log "<short title>" -w "<what you did instead>"
+Leave out -w if you found no way around it.
 PROMPT
       # Autonomy: headless agents can't get interactive approval, so grant a SCOPED
       # tool allowlist (edit/write files + run shell for git/tests/land-safely).
