@@ -40,6 +40,18 @@ jobs:
           pandoc ADOPTERS.md -s --no-highlight \
             --metadata title="Adopters — agent-standard" \
             -B /tmp/nav.html -c pages.css -o _site/adopters.html
+          for f in docs/standard/*.md; do
+            pandoc "$f" -s --no-highlight \
+              --metadata pagetitle="$(head -1 "$f" | sed 's/^# //')" \
+              -B /tmp/nav.html -c pages.css -o "_site/$(basename "$f" .md).html"
+          done
+          # Repo-relative links: published pages point at each other, the rest at GitHub.
+          # Pandoc drops a heading's leading number from its id, so the anchors do too.
+          sed -i -E \
+            -e 's#href="docs/standard/([a-z-]+)\.md#href="\1.html#g' \
+            -e 's|href="\.\./\.\./STANDARD\.md#[0-9]+-|href="index.html#|g' \
+            -e 's#href="(\.\./\.\./)?([A-Za-z/-]+\.md)#href="https://github.com/anmoln7/agent-standard-oss/blob/main/\2#g' \
+            _site/*.html
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
 
   deploy:

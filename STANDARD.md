@@ -642,112 +642,23 @@ content is on main.
 
 ## 7. Deploy-account hygiene (multi-account setups)
 
-If you deploy across **more than one account** on a host (Vercel, Netlify, Fly, Cloudflare,
-etc.), the CLI usually keeps **one** account logged in at a time, and the account that owns
-a deployment is **independent of the git remote owner**. Deploying under the wrong account
-fails ("Could not retrieve Project Settings") or, worse, deploys to the wrong project.
+One CLI login is active at a time, and the account that owns a deployment has nothing to
+do with the git remote owner. Never run a bare deploy command: check the active login
+against the `> **Deploy:**` line in `AGENTS.md` first, and stop on a mismatch.
 
-Rules for any agent about to deploy:
-
-1. **Never run a bare deploy command.** Run an account-check first that compares the current
-   CLI login against the account this repo requires, and only then deploy. A tiny
-   `deploy-check` wrapper that reads the required account from the repo's `AGENTS.md` and
-   diffs it against the active login pays for itself.
-2. **Never infer the account from the git remote.** Read the `> **Deploy:**` line in
-   `AGENTS.md`, or cross-check the linked project's org id against a maintained
-   account→repo map.
-3. **The deploy link is not always at the repo root.** Some projects link the deploy config
-   from a subdirectory. If the root has none, find the real one
-   (`find . -path '*/.vercel/project.json'`, adjust per host) and run deploy commands **from
-   that directory**, otherwise the CLI silently uses whatever account is logged in.
-4. **Prefer stored tokens over interactive login.** A per-account token (e.g. from the OS
-   keychain / a secrets manager) lets deploys run headless with `--token` and avoids
-   flipping the global CLI session to the wrong account. The fix for a wrong-account error
-   is the *correct account's token*, not a bare `login` that mutates global state.
-
-5. **A red preview check must mean something.** A host that builds every push fails
-   docs-only PRs for reasons unrelated to them (a removed secret reference, a commit
-   author who isn't on the host's team), and a check that is always red trains everyone
-   to merge past red. Skip builds for docs-only commits (on Vercel, `vercel.json`:
-   `"ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)*.md' ':(exclude)docs/'"`
-   — exit 0 skips, any error still builds), and fix a check that fails on every PR
-   instead of learning to read past it. A commit author missing from the host team is
-   an account problem (rule 2), not a code one.
-
-If the account-check reports a mismatch, stop and switch accounts. Do not guess your way
-through auth.
-
-> Keep the concrete account↔repo map (emails, org ids, domains) in a **private** file or a
-> secrets manager, not in this public standard. This section is the *policy*; your account
-> list is *config*.
+**Before deploying, or when a preview check is red, read
+[`docs/standard/deploy-accounts.md`](docs/standard/deploy-accounts.md).**
 
 ---
 
 ## 8. Model routing (multi-model setups)
 
-If more than one model or agent CLI is available, keep a small ranking table of
-the models you use, scored on three axes: **cost**, **intelligence** (how hard a
-problem it can be handed unsupervised), and **taste** (UI/UX, code quality, API
-design, copy). The table is *config* — keep it private and current. This section
-is the policy for using it.
+Keep a private ranking table of your models and route each step by what it needs. Judge
+the output, not the price tag: if a cheaper model misses the bar, rerun the work with a
+smarter one without asking.
 
-- **Defaults, not limits.** The agent has standing permission to escalate: if a
-  cheaper model's output doesn't meet the bar, rerun the work with a smarter model
-  without asking. Judge the output, not the price tag — escalating costs less than
-  shipping mediocre work.
-- **Tie-break order.** For anything that ships: intelligence > taste > cost. Cost
-  is a tie-breaker only.
-- **Route by task.** Bulk/mechanical work (clear-spec implementation, migrations,
-  data analysis) → the cheapest capable model. Anything user-facing (UI, copy, API
-  design) → a high-taste model. Reviews of plans and implementations → the
-  strongest models available, ideally including a second model from a different
-  vendor as an independent perspective.
-- **Escalation runs both ways.** Route by the step, not the task around it.
-  Schema-bound steps (picking a tool, filling its arguments, extracting a field,
-  updating workflow state) reward adherence to a contract, not depth of reasoning. A smaller model often holds a
-  schema more tightly, and in a loop its brevity compounds into real savings. Keep
-  the strong model where an error propagates: the initial decomposition, the final
-  synthesis, anything every later step depends on. Where the routing is unclear,
-  prefer the smarter model per the tie-break order.
-- **Dial reasoning effort, don't drop to a weaker model.** A strong model at a
-  *lower* reasoning setting is often both smarter and cheaper than a smaller model
-  at full effort, because a model that isn't capable enough burns tokens failing.
-  Avoid "max fan-out" modes that spawn sub-agents recursively at top effort: the
-  multiplier, not the per-call price, is what empties a budget.
-- **Cross-vendor via CLI wrapper.** When a harness's subagent/model parameter only
-  takes its own vendor's models, reach the other vendor through its CLI: spawn a
-  thin wrapper agent whose only job is to write a self-contained prompt, run the
-  other CLI non-interactively (read-only sandbox for reviews), and return just the
-  result. Prefer token-efficient CLIs over MCP servers for this — measure a tool's
-  agent ergonomics before adopting it.
-- **The orchestrator is the scarcest resource.** In an orchestrator/worker setup,
-  the top model plans, decomposes, and synthesizes, and hands off execution that
-  is sizeable and independent. Small or tightly coupled work it does itself:
-  every subagent re-reads the context and reports back, so delegating a handful
-  of tool calls costs more than making them. Pin role subagents with one-line
-  charters: a strong-reasoning worker for architecture and hard debugging
-  ("return a concise conclusion the orchestrator can act on") and a cheap fast
-  worker for mechanical edits ("execute efficiently"). Set reasoning depth with
-  the effort setting, not with "think harder" prose. Protect the orchestrator's
-  own provider more conservatively than the workers': a worker failure reroutes;
-  an orchestrator budget failure strands the whole session.
-- **A second vendor is a peer, not a rubber stamp.** Treat a strong
-  different-vendor agent as a peer senior engineer with a different perspective —
-  delegate whole problems to it, not just review passes.
-- **Watch quota, not just cost.** On subscription plans the binding constraint is the
-  remaining pool in each vendor's quota, not per-token price. Route against *live
-  quota %*: stack subscriptions across vendors, keep the premium model's remaining
-  budget for the high-taste work nothing else does as well, and pace usage against
-  each plan's reset window. Because routing is config, swapping the default when a
-  pool runs out is a one-line change.
-- **High-stakes decisions: consult blind, then synthesize.** Task two strong
-  models (ideally different vendors) on the same problem in parallel *without
-  showing either the other's answer*, then synthesize the best of both. Blind
-  parallel consultation avoids anchoring; a sequential second opinion inherits the
-  first answer's frame.
-
-A worked, harness-specific setup for all of this is in
-[`examples/orchestration-workflow.md`](examples/orchestration-workflow.md).
+**When choosing a model or effort level, or setting up an orchestrator and workers, read
+[`docs/standard/model-routing.md`](docs/standard/model-routing.md).**
 
 ---
 
@@ -1003,93 +914,12 @@ writing, when a human takes over.
 
 ## 11. Knowledge succession (skill libraries)
 
-`AGENTS.md` (§1) and the fix log (§2) cover a repo's day-to-day operating
-knowledge. Some repos also carry knowledge that lives only in one person's
-head — the debugging instincts, the settled arguments, the unwritten rules
-nobody documented because the senior engineer just *knew* them. When that
-knowledge needs to survive the person, or needs to run on a cheaper model than
-the one that holds it today, generalize it into a **skill library**
-(`.claude/skills/<name>/SKILL.md` or the harness-equivalent path) instead of
-letting it stay tacit.
+When a repo depends on knowledge only one person holds, write it down as a skill library:
+settled rules, each verified against the repo, one topic per skill. It is expensive, so
+reserve it for knowledge at real risk of being lost, or that a cheaper model must run on.
 
-A skill library is a compiled artifact in the same sense as §2's "compile,
-don't retrieve": it is the settled output of someone's tacit judgment, written
-once so a reader gets the answer directly instead of re-deriving it from raw
-history, Slack threads, or trial and error. A library that just links out to
-source material without stating the settled rule has not actually succeeded
-the knowledge — it has relocated the retrieval step.
-
-- **Discover before you write.** Read the repo like an incoming engineer
-  first — history, docs, tests, CI, the trail of reverted or abandoned
-  attempts — then ask a small, bounded number of questions for what the repo
-  genuinely cannot tell you (the hardest live problem, the unwritten
-  discipline rules, who the audience is and what they don't know). Fold the
-  answers into the library; don't author from assumption.
-- **One skill, one topic — no duplicate homes for a fact.** Split a library by
-  concern (architecture, debugging, config, domain reference, validation
-  discipline, the hardest live problem as its own guided runbook) rather than
-  one sprawling file. Each skill states when *not* to use it and which sibling
-  to use instead, so a loader doesn't have to guess.
-- **The description is the routing contract.** A skill's frontmatter
-  description is all a loader sees before deciding to read it. State *what*
-  the skill does, *when* to use it (the trigger phrases someone would actually
-  say), and what distinguishes it from siblings — and never summarize the
-  workflow itself, or the loader follows the summary and skips the body.
-  Debug accordingly: a skill that doesn't fire has a description problem; a
-  skill that fires and produces the wrong output has a body problem.
-- **Invocation is a cost decision: put each skill in the cheapest tier that meets
-  its activation need.**
-
-  | Tier | How it fires | Resident cost |
-  | --- | --- | --- |
-  | **Referenced** — read at the point of use, nothing stored | you name the path | none |
-  | **Saved** — checked into the repo, invoked by name | you name the skill | none |
-  | **Auto-firing** — description is loaded every session | unprompted, on a description match | ~50–280 tokens per skill, **on every message** |
-
-  A skill needs the top tier only if the agent must reach it *without being asked*.
-  The bottom tiers cost something else: the human must remember the skill exists.
-  When by-name skills multiply past that, add one router skill that names the
-  others and says when to reach for each. The router, not the whole library, earns
-  auto-firing.
-- **The auto-fire budget is small.** Treat well under a hundred auto-firing skills
-  per agent as a working ceiling, not a measured one. Each description dilutes the
-  rest and competes with every file read and tool result, long before the context
-  window is full. Count them, and know what each one is buying.
-- **Don't bid for attention in the description.** A missed match is *silent*, so the
-  tempting fix is to pad the description with shouted trigger and skip conditions.
-  That costs tokens on every message and competes with the repo's own instructions.
-  If a skill doesn't fire, sharpen the trigger phrase, narrow the scope, or demote it
-  to by-name invocation behind a router.
-- **Lean body, deep references.** Keep the skill file short enough to load
-  cheaply; move rarely-needed detail into reference files linked one level
-  deep (no chains), each with an explicit "read this when …" trigger. Push
-  anything deterministic into a script the skill invokes rather than prose
-  the model re-derives. Don't re-teach what the model already knows — every
-  paragraph must carry knowledge specific to this repo or this person.
-- **Test the trigger, not just the content.** Before calling a skill done,
-  pose the task in the words a user would use, without naming the skill, and
-  check it fires — then pose a neighboring task and check it doesn't. A
-  library whose skills only load when invoked by name has failed at
-  succession: the person who knew which file to open is exactly who's gone.
-- **Ground truth only.** Every command, flag, path, and claim gets verified
-  against the repo before it's written down — a wrong runbook is worse than
-  no runbook, because it's trusted. Unproven or open items stay explicitly
-  labeled as such; nothing in the library may contradict `AGENTS.md` or route
-  around this standard's ship gates.
-- **Provenance and re-verification.** Date-stamp anything that can drift
-  (config defaults, flag lists, tool versions) and give each skill a one-line
-  command that re-checks it. A skill without a re-verification path decays
-  into the exact stale-instruction problem §1 exists to prevent.
-- **Write-scope discipline.** A skill-authoring pass writes only inside the
-  skills directory; it doesn't mutate the rest of the repo. Keep the authoring
-  and review passes separate — author, then have an independent pass check
-  facts, check for contradictions between skills or with `AGENTS.md`, and
-  check that a zero-context reader could actually follow each one.
-
-This is expensive relative to a normal `AGENTS.md` update, so reserve it for
-knowledge that is genuinely at risk of being lost or that must run on a
-materially cheaper model than the one that holds it — not as the default way
-to document a repo.
+**When writing or reviewing a skill, read
+[`docs/standard/knowledge-succession.md`](docs/standard/knowledge-succession.md).**
 
 ---
 

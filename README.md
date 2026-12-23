@@ -195,6 +195,7 @@ VERSION                            single source of truth for the release versio
 .claude-plugin/ + commands/        Claude Code plugin: /agent-standard:adopt, :check
 .codex-plugin/ + .cursor-plugin/   the same plugin for Codex and Cursor (one source, many hosts)
 AGENTS.md                          this repo's own instruction file (dogfooding the standard)
+docs/standard/                     full text of §7, §8, and §11 (read when the topic comes up)
 docs/solutions/                    this repo's own fix log — real past bugs, one per file
 bin/                               reusable agent-workflow scripts (bash, no deps)
   adopt                            friendly onboarding wizard (plain English, asks first)

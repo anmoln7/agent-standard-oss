@@ -287,6 +287,16 @@ out="$(AGENT_STD_ROOTS="$TMP/emptyroot" "$BIN/repo-audit")"
 echo "$out" | grep -q 'not configured' && ok "twin check is opt-in (skips when unset)" \
                                        || no "unset AGENT_STD_TWIN_DIRS should skip the check"
 
+# ── STANDARD.md ↔ docs/standard/ file links resolve ─────────────────────────
+broken=""
+for f in "$ROOT/STANDARD.md" "$ROOT"/docs/standard/*.md "$ROOT"/examples/*.md; do
+  while IFS= read -r link; do
+    [ -e "$(dirname "$f")/$link" ] || broken="$broken ${f##*/}:$link"
+  done < <(grep -oE '\]\([^)#: ]+\.md' "$f" | sed 's/^](//' | sort -u)
+done
+[ -z "$broken" ] && ok "every file link in the spec and its section files resolves" \
+  || no "every file link in the spec and its section files resolves (broken:$broken)"
+
 # ── README → STANDARD.md anchor links resolve ────────────────────────────────
 echo "readme anchors:"
 grep '^##' "$ROOT/STANDARD.md" | sed -e 's/^#\{1,\} //' -e 's/`//g' \

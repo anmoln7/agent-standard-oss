@@ -7,6 +7,8 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Changed
 
+- **§7, §8, and §11 moved to `docs/standard/`.** `STANDARD.md` keeps their headings, core
+  rules, and a pointer, so existing links still work. The website has a page for each.
 - **`STANDARD.md` is about a quarter shorter.** Repeated explanations are cut and each rule
   is stated once, in its own section. Section numbers, headings, and check IDs are
   unchanged.

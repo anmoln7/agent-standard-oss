@@ -1,6 +1,6 @@
 # Worked example: orchestrator + workers (Claude Code)
 
-A concrete instance of the model-routing policy ([STANDARD.md §8](../STANDARD.md#8-model-routing-multi-model-setups)):
+A concrete instance of the model-routing policy ([STANDARD.md §8](../docs/standard/model-routing.md)):
 the strongest model orchestrates, cheaper models execute, and a second vendor
 provides an independent perspective. Model names are deliberately generic —
 current rankings are *config* (keep yours private and fresh); the shape below is
@@ -111,7 +111,7 @@ Then route against **live quota %, not the price list**:
 4. **The switch is one line.** When `A` hits ~0%, flip `default_vendor: A` → `B`
    and every role that resolved to `A` falls back — no code edit, no re-pin. Flip
    it back after the reset. This is the payoff of keeping routing as config
-   ([§8](../STANDARD.md#8-model-routing-multi-model-setups)): a dry pool is an
+   ([§8](../docs/standard/model-routing.md)): a dry pool is an
    edit, not an outage.
 
 Put the rule an agent follows into `AGENTS.md` alongside the orchestration block:

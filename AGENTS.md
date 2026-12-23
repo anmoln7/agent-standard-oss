@@ -7,6 +7,8 @@ the skeleton in [STANDARD.md §1](STANDARD.md#1-one-source-of-truth).
 ## Architecture
 
 - `STANDARD.md` — the spec. Eleven numbered sections; everything else serves it.
+- `docs/standard/` — the full text of §7, §8, and §11, which only some repos need.
+  `STANDARD.md` keeps each heading, the core rule, and a pointer.
 - `bin/` — standalone bash scripts, no runtime deps. Each is self-contained except
   `land-safely`, `pr-approve`, and `crew`, which call sibling scripts via their own
   resolved directory (`SELF_DIR`), never via `PATH`. `adopt` (the onboarding wizard)
@@ -33,7 +35,7 @@ the skeleton in [STANDARD.md §1](STANDARD.md#1-one-source-of-truth).
   same plugin's manifests for Codex and Cursor — one `commands/` + `bin/` source,
   three host front-ends (the single-source rule applied to plugin manifests).
 - `.github/workflows/pages.yml` + `.github/pages.css` — pandoc-built site
-  (STANDARD.md + ADOPTERS.md) deployed to anmoln7.github.io/agent-standard-oss.
+  (STANDARD.md + `docs/standard/` + ADOPTERS.md) deployed to anmoln7.github.io/agent-standard-oss.
 - `.gitattributes` — forces LF on every text file (`* text=auto eol=lf`) so a CRLF
   checkout (e.g. Windows) can't break `bin/`, `install.sh`, or the test suite;
   CI's CRLF check backs it up.
