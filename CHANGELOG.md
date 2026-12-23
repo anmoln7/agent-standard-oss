@@ -42,6 +42,11 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Added
 
+- **`/agent-standard:verify`:** runs the ship gate, gets an independent review, fixes
+  what it finds, and repeats, for at most three rounds. It ends with evidence and never
+  merges on its own.
+- **§9:** close the check-fix-recheck loop with an exit the author can't grant itself,
+  and move a manual check closer to the work as it proves itself.
 - **§1 "Every line earns its place":** leave out what the code already shows, and
   delete rules that change nothing when turned off. `/agent-standard:adopt` now
   applies the same test when it fills in `AGENTS.md`.

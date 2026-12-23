@@ -30,8 +30,9 @@ the skeleton in [STANDARD.md §1](STANDARD.md#1-one-source-of-truth).
 - `install.sh` — the `curl | bash` one-liner; must stay fully non-interactive
   (stdin is the pipe) and touch nothing outside `$HOME`.
 - `.claude-plugin/` + `commands/` — the repo is also a Claude Code plugin
-  (`/agent-standard:adopt`, `/agent-standard:check`); commands reach the scripts
-  via `${CLAUDE_PLUGIN_ROOT}/bin/`. `.codex-plugin/` and `.cursor-plugin/` are the
+  (`/agent-standard:adopt`, `/agent-standard:check`, `/agent-standard:verify`);
+  commands that need the scripts use
+  `${CLAUDE_PLUGIN_ROOT}/bin/`. `.codex-plugin/` and `.cursor-plugin/` are the
   same plugin's manifests for Codex and Cursor — one `commands/` + `bin/` source,
   three host front-ends (the single-source rule applied to plugin manifests).
 - `.github/workflows/pages.yml` + `.github/pages.css` — pandoc-built site

@@ -116,7 +116,8 @@ one command runs the wizard *and* fills in your AGENTS.md from the actual codeba
 /agent-standard:adopt
 ```
 
-(`/agent-standard:check` shows the read-only scorecard anytime.)
+(`/agent-standard:check` shows the read-only scorecard anytime. `/agent-standard:verify`
+checks your current change in a loop: gate, independent review, fix, repeat.)
 
 <p align="center"><img src=".github/demo.svg" alt="The adopt wizard: a 0/6 checkup scorecard, numbered plain-English steps, and a trophy 6/6 finish" width="680"></p>
 
@@ -192,7 +193,7 @@ STANDARD.md                        the spec
 install.sh                         one-line installer (curl | bash, no sudo)
 .gitattributes                     forces LF on all files (Windows/CRLF checkouts)
 VERSION                            single source of truth for the release version
-.claude-plugin/ + commands/        Claude Code plugin: /agent-standard:adopt, :check
+.claude-plugin/ + commands/        Claude Code plugin: /agent-standard:adopt, :check, :verify
 .codex-plugin/ + .cursor-plugin/   the same plugin for Codex and Cursor (one source, many hosts)
 AGENTS.md                          this repo's own instruction file (dogfooding the standard)
 docs/standard/                     full text of §7, §8, and §11 (read when the topic comes up)

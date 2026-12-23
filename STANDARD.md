@@ -684,6 +684,18 @@ are the state, context is scarce, and the user is not a polling target.
   only in /tmp), and turn reviewer misses into regression tests. When a review
   catches a new *class* of bug, sweep the rest of the codebase for more instances
   of that class: one catch, one class, one sweep.
+- **Close the loop: check, fix, recheck.** A review that ends in a list of findings
+  leaves the fixing to a human. Loop instead: run the gate, get the independent
+  review, fix, and run both again. Exit on a condition the author can't grant itself
+  (gate green, no open findings), and cap the rounds (three is a good start); the same
+  finding returning twice is an escalation. A reviewer's score is a signal to stop
+  looping, not permission to merge. `/agent-standard:verify` runs this loop.
+- **Move a check closer to the work as it proves itself.** Write down the manual
+  follow-up you do most often and run it by name on a fresh task. Once you run it after
+  every change, attach it: a step inside the skill that produces the work, or a wrapper
+  that calls both when you can't edit that skill. Run it on every PR only after it
+  stops changing. Leave occasional checks on demand; each attached one costs tokens on
+  every run.
 - **Continue, don't confirm.** Once scope is approved, keep working until the queue
   drains or a real blocker appears. Stop only for permissions, destructive or
   irreversible actions without a plan default, or genuine product choices. When the
