@@ -32,8 +32,10 @@ case "$cmd" in
     else repo="$(git rev-parse --show-toplevel 2>/dev/null)"; obj="${1:-}"; fi
     [ -n "${repo:-}" ] || { echo "not in a git repo and no repo path given"; exit 1; }
     [ -n "$obj" ] || { echo "usage: crew add [repo] \"objective\""; exit 1; }
-    # one task per line: escape what would break the row, and undo it in `run`
-    bs='\'; obj=${obj//"$bs"/$bs$bs}; obj=${obj//$'\n'/${bs}n}; obj=${obj//$'\t'/${bs}t}
+    # one task per line: escape what would break the row, and undo it in `run`.
+    # Not ${obj//x/y}: bash 5.2 reads backslashes in y differently from 3.2.
+    obj="$(printf '%s\n' "$obj" | sed -e 's/\\/\\\\/g' -e $'s/\t/\\\\t/g' \
+      | awk 'NR>1 { printf "\\n" } { printf "%s", $0 }')"
     printf '%s\t%s\n' "$repo" "$obj" >> "$QUEUE"
     echo "queued: [$(basename "$repo")] $obj"
     ;;

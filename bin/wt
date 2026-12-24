@@ -38,6 +38,9 @@ case "$cmd" in
       if is_clean "$d" && claim "$d"; then echo "$d"; exit 0; fi
     done
     # else create a fresh one on a UNIQUE new branch (never check out an in-use branch).
+    # base the new branch on the local default branch's commit (fall back to HEAD).
+    start="$(git rev-parse -q --verify "$defbr" 2>/dev/null || git rev-parse -q --verify HEAD)" \
+      || { echo "wt: this repo has no commits yet, so it cannot have a worktree" >&2; exit 1; }
     # mkdir reserves the number: only one of several parallel callers can create it.
     n=1
     while git show-ref --verify -q "refs/heads/wt-$repo-$n" || ! mkdir "$base/wt$n" 2>/dev/null; do
@@ -45,10 +48,12 @@ case "$cmd" in
       n=$((n+1))
     done
     p="$base/wt$n"
-    # base the new branch on the local default branch's commit (fall back to HEAD).
-    start="$(git rev-parse -q --verify "$defbr" 2>/dev/null || git rev-parse HEAD)"
     if ! err="$(git worktree add -q -b "wt-$repo-$n" "$p" "$start" 2>&1)"; then
       rmdir "$p" 2>/dev/null
+      # git reads every worktree's files here and fails if another is half-created
+      # ("failed to read .../commondir"), so try again before giving up.
+      try="${WT_TRY:-1}"
+      if [ "$try" -lt 5 ]; then sleep 0.2; WT_TRY=$((try+1)) exec "$0" new; fi
       echo "wt: failed to create worktree:" >&2; echo "$err" >&2; exit 1
     fi
     # another caller may have claimed it as idle the moment it was ready
