@@ -28,3 +28,11 @@ gate(){ run "$@" || { echo "🛑 gate failed: $*  — aborting before push."; ex
 Regression-pinned by `tests/run-tests.sh` ("land-safely aborts when npm test fails" /
 "nothing was pushed to the remote"). When adding any step described as a gate, add the
 explicit check — don't rely on `set -e`, which these scripts deliberately don't use.
+
+## Seen again (2026-12-23)
+
+`secrets-audit` printed "🛑 SECRETS" and exited 0: the last command in the function was
+an `echo`, and its status became the script's. Wrapping a tool does not inherit its
+verdict either. `gitleaks git` exits 0 when git cannot read the history and says so only
+in an `ERR` line. Keep the verdict in a variable, exit with it, and test the exit code
+for every outcome: found, clean, scan failed, nothing scanned.

@@ -202,11 +202,13 @@ docs/solutions/                    this repo's own fix log — real past bugs, o
 bin/                               reusable agent-workflow scripts (bash, no deps)
   adopt                            friendly onboarding wizard (plain English, asks first)
   repo-audit                       read-only health report across your repos
+  repo-audit-notify                the same report as a macOS notification, for a weekly schedule
   secrets-audit                    full-history secret scan of a repo, not just staged
   absence-check                    prove a "not found" — zero hits ≠ absent off the repo's own surface
   pr-risk / pr-approve             classify a change routine vs novel; gate merges;
                                    sync GitHub-side approvals; list stale held PRs
   land-safely                      first-pass agent code to a clean reviewed PR
+  gh-check                         are git and gh logged in as this repo's owner? (`--fix` switches)
   friction                         log what agents worked around; list repeats, close when fixed
   crew / wt                        run parallel agent tasks; manage git worktrees
                                    (worktree = a parallel checkout of the same repo)
@@ -223,8 +225,9 @@ examples/
   orchestration-workflow.md        a worked orchestrator + workers model setup (§8)
 ```
 
-Scripts are config-first. `repo-audit` and `secrets-audit` scan `AGENT_STD_ROOTS`
-(colon-separated, default `~/Documents/GitHub:~/Code:~/src`). `repo-audit` can also
+Scripts are config-first. `repo-audit`, `secrets-audit --all`, and `gh-check --list`
+scan `AGENT_STD_ROOTS` (colon-separated, default `~/Documents/GitHub:~/Code:~/src`).
+`secrets-audit` exits 1 on a secret or a failed scan, so it can gate. `repo-audit` can also
 watch "Keep in sync" twins — set `AGENT_STD_TWIN_DIRS="dirA:dirB"` and it flags
 same-named files that differ between the two dirs. `crew` launches at
 most `CREW_MAX_PARALLEL` agents at once (default 4, `0` = unlimited).

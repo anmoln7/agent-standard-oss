@@ -56,9 +56,12 @@ echo ""
 echo "## Repos with uncommitted or unpushed work"
 for r in ${repos[@]+"${repos[@]}"}; do
   unc=$(git -C "$r" status --porcelain 2>/dev/null | grep -vc node_modules)
-  unp=$(git -C "$r" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)
+  # commits on no remote, not '@{u}..HEAD': that errors, and read as 0, on a
+  # branch with no upstream or a repo with no remote, the least safe cases
+  unp=$(git -C "$r" rev-list --count HEAD --not --remotes 2>/dev/null || echo 0)
   if [ "${unc:-0}" -gt 0 ] || [ "${unp:-0}" -gt 0 ]; then
-    echo "- ${r/$HOME/~} — uncommitted: ${unc:-0}, unpushed: ${unp:-0}"
+    note=""; [ -n "$(git -C "$r" remote 2>/dev/null)" ] || note=" (no remote)"
+    echo "- ${r/$HOME/~} — uncommitted: ${unc:-0}, unpushed: ${unp:-0}$note"
     issues=$((issues+1))
   fi
 done

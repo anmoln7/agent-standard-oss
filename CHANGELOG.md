@@ -7,6 +7,7 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Changed
 
+- **CI runs the tests on macOS as well as Linux.**
 - **§7, §8, and §11 moved to `docs/standard/`.** `STANDARD.md` keeps their headings, core
   rules, and a pointer, so existing links still work. The website has a page for each.
 - **`STANDARD.md` is about a quarter shorter.** Repeated explanations are cut and each rule
@@ -22,6 +23,23 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Fixed
 
+- **`secrets-audit` fails when it should.** It printed the secrets it found and then
+  exited 0, so nothing could gate on it. It now exits 1 for a secret or a scan that
+  could not read the history (`gitleaks` itself exits 0 for that), and 2 when there was
+  no repo to scan. It names the file, rule, and commit, works from a subfolder or a
+  linked worktree, and `--all` covers `~/Code` and `~/src` as the README says.
+- **`pr-approve` learns only from a merge that happened.** It recorded the approval
+  first, so two failed merges made a pattern auto-merge, and a mistyped PR taught it
+  whatever branch was checked out. A merge also counts when only deleting the local
+  branch failed.
+- **`repo-audit` reports commits that are on no remote.** A repo with no remote and a
+  branch with no upstream both read as "unpushed: 0" and were left out.
+- **`gh-check --list` reads `AGENT_STD_ROOTS`** like the other scripts. It read
+  `AGENT_STD_ROOT`, which nothing documents.
+- **CI's personal-config check reads every tracked file.** It listed `.md` and `.sh`, so
+  the `bin/` scripts, which have no extension, were never checked.
+- **The README lists `gh-check` and `repo-audit-notify`,** and a test now fails when a
+  script is missing from it.
 - **`gh-check` accepts per-repo logins.** It only compared the active `gh` account, so
   a credential helper that already picks the repo's owner was reported as a mismatch
   and `land-safely` aborted. It now asks git and `gh` who they log in as.

@@ -83,7 +83,8 @@ change and its output quoted — not when the edit looks right.
 
 ## Keep in sync
 
-- Add/rename a `bin/` script → update the README "What's in the box" tree and CHANGELOG.
+- Add/rename a `bin/` script → update the README "What's in the box" tree (a test checks
+  it) and CHANGELOG.
 - Tag a release → edit the `VERSION` file and run `bin/sync-version`; it derives the
   version into all five plugin manifests (`.claude-plugin/`, `.codex-plugin/`,
   `.cursor-plugin/`) and the README "Enforce it in CI" pin. CI runs

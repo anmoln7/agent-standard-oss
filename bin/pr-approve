@@ -7,20 +7,21 @@
 set -uo pipefail
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 ref="${1:-$(git symbolic-ref --short HEAD 2>/dev/null)}"
-default="$(git remote show origin 2>/dev/null | sed -n 's/.*HEAD branch: //p')"; default="origin/${default:-main}"
 
 echo "Approving $ref …"
-# Learn from GitHub's own file list for this PR, not the local checkout: works
-# from any branch, and counts each PR once (pr-risk sync skips it later).
 pr="$(gh pr view "$ref" --json number,url -q '"\(.url|split("/")[3:5]|join("/"))\t\(.number)"' 2>/dev/null)"
-if [ -n "$pr" ]; then
-  "$SELF_DIR/pr-risk" learn-pr "${pr%%$'\t'*}" "${pr##*$'\t'}" 2>/dev/null | sed 's/^/  /'
-else
-  "$SELF_DIR/pr-risk" learn "$default" 2>/dev/null | sed 's/^/  /'
-fi
-if gh pr merge "$ref" --squash --delete-branch 2>/dev/null; then
-  echo "  ✓ merged + branch deleted. Pattern reinforced — may auto-merge next time."
-else
-  echo "  ⚠ merge failed (resolve conflicts / check PR state)."
-  exit 1
-fi
+[ -n "$pr" ] || { echo "  ⚠ no PR found for '$ref' — nothing merged, nothing learned."; exit 1; }
+repo="${pr%%$'\t'*}"; n="${pr##*$'\t'}"
+
+# gh also exits nonzero when the merge worked but the local branch could not be
+# deleted (checked out in a worktree), so on failure ask GitHub what happened.
+gh pr merge "$ref" --squash --delete-branch 2>/dev/null \
+  || [ "$(gh pr view "$n" -R "$repo" --json state -q .state 2>/dev/null)" = "MERGED" ] \
+  || { echo "  ⚠ merge failed (resolve conflicts / check PR state) — nothing learned."; exit 1; }
+echo "  ✓ merged."
+
+# Learn only now: two approvals make a pattern auto-merge, so a merge that did not
+# happen must not count. Uses GitHub's file list, so any checked-out branch works,
+# and counts each PR once (pr-risk sync skips it later).
+"$SELF_DIR/pr-risk" learn-pr "$repo" "$n" 2>/dev/null | sed 's/^/  /'
+exit 0

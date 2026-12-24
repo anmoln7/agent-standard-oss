@@ -70,6 +70,44 @@ echo "$out" | grep -q 'o/old#3' && ! echo "$out" | grep -q 'o/fresh#4' \
   && ok "held lists only open PRs carrying the land-safely marker" \
   || no "held output wrong: $out"
 
+# ── pr-approve: only a merge that happened teaches the pattern ───────────────
+# Two approvals make a pattern auto-merge, so a failed one must not count. Fake
+# gh: MERGE picks the outcome; "undeleted" is gh exiting 1 after a real merge,
+# because the local branch is checked out in a worktree and can't be deleted.
+echo "pr-approve:"
+mkdir -p "$TMP/apshim"
+cat > "$TMP/apshim/gh" <<'GH'
+#!/bin/sh
+case "$*" in
+  "pr view no-such-pr"*)             exit 1 ;;
+  "pr view"*"--json state"*)         [ "$MERGE" = refused ] && echo OPEN || echo MERGED ;;
+  "pr view"*)                        printf 'o/app\t9\n' ;;
+  "pr merge no-such-pr"*)            exit 1 ;;
+  "pr merge"*)                       [ "$MERGE" = ok ] ;;
+  "api repos/o/app/pulls/9/files"*)  printf 'added\tAGENTS.md\t5\tfalse\n' ;;
+esac
+GH
+chmod +x "$TMP/apshim/gh"
+make_repo "$TMP/aporigin"
+cd "$TMP" && git clone -q "$TMP/aporigin" aprepo && cd aprepo || exit 1
+git switch -qc unrelated && mkdir -p .github/workflows && echo x > .github/workflows/d.yml
+git add -A && git commit -qm "unrelated local work"
+approve(){ # approve <merge outcome> <pr>  — each outcome gets its own learned log
+  HOME="$TMP/ap-$1-$2" MERGE="$1" PATH="$TMP/apshim:$PATH" "$BIN/pr-approve" "$2" >/dev/null 2>&1
+}
+learned(){ cut -f2 "$TMP/ap-$1-$2/.config/agent-standard/known-patterns.tsv" 2>/dev/null | sort | tr '\n' ' '; }
+approve refused 9 && no "a refused merge reported success" || ok "a refused merge exits nonzero"
+[ -z "$(learned refused 9)" ] && ok "a refused merge teaches nothing" \
+                              || no "a refused merge taught: $(learned refused 9)"
+approve ok 9 && [ "$(learned ok 9)" = "agent-instructions code-edit docs " ] \
+  && ok "a merged PR teaches its own files" || no "a merged PR taught: '$(learned ok 9)'"
+approve undeleted 9 && [ "$(learned undeleted 9)" = "agent-instructions code-edit docs " ] \
+  && ok "a merge counts even when gh could not delete the branch" \
+  || no "merged with the branch left behind: taught '$(learned undeleted 9)'"
+approve ok no-such-pr && no "an unknown PR reported success" || ok "an unknown PR exits nonzero"
+[ -z "$(learned ok no-such-pr)" ] && ok "an unknown PR teaches nothing from the current branch" \
+                                  || no "an unknown PR taught: $(learned ok no-such-pr)"
+
 # ── wt: parallel hand-out must not share a worktree ──────────────────────────
 echo "wt:"
 make_repo "$TMP/wtrepo"
@@ -270,6 +308,50 @@ done
 [ -z "$missing" ] && ok "command files reference existing bin/ scripts" \
                   || no "commands reference missing scripts:$missing"
 
+# ── secrets-audit: a leak must fail the command, not just print ──────────────
+# Fake gitleaks: reads the target's real git history and, like the real CLI, names
+# the file only with --verbose and exits 0 after an ERR line when git itself fails.
+echo "secrets-audit:"
+mkdir -p "$TMP/leakshim" "$TMP/leakroot/m-notes" "$TMP/cleanroot/notes" "$TMP/leakhome/Code"
+cat > "$TMP/leakshim/gitleaks" <<'GL'
+#!/bin/sh
+for repo; do :; done   # the last argument is the repo, as in the real CLI
+log="$(git -C "$repo" log -p --all 2>/dev/null)" || echo '6:12PM ERR error="stderr is not empty"'
+case "$log" in *FAKE_SECRET*) ;; *) echo "6:12PM INF no leaks found"; exit 0 ;; esac
+case "$*" in *--verbose*) echo "File:        sub/key" ;; esac
+echo "6:12PM WRN leaks found: 1"; exit 1
+GL
+chmod +x "$TMP/leakshim/gitleaks"
+leaky_repo(){ make_repo "$1"; mkdir sub; echo FAKE_SECRET > sub/key; git add -A; git commit -qm key; git rm -q sub/key; git commit -qm "remove key"; mkdir -p sub; }
+audit(){ PATH="$TMP/leakshim:$PATH" "$BIN/secrets-audit" "$@" >/dev/null 2>&1; echo $?; }
+leaky_repo "$TMP/leakroot/a-leaky"; git worktree add -q "$TMP/leakwt" -b leakwt
+make_repo "$TMP/leakroot/z-clean"; make_repo "$TMP/cleanroot/fine"; leaky_repo "$TMP/leakhome/Code/app"
+got="$(audit "$TMP/leakroot/a-leaky")"
+[ "$got" = 1 ] && ok "a secret in the history exits 1" || no "a leaky repo exited $got"
+got="$(audit "$TMP/cleanroot/fine")"
+[ "$got" = 0 ] && ok "a clean repo exits 0" || no "a clean repo exited $got"
+PATH="$TMP/leakshim:$PATH" "$BIN/secrets-audit" "$TMP/leakroot/a-leaky" | grep -q 'sub/key' \
+  && ok "a leak names the file it is in" || no "a leak was reported without its file"
+cp -R "$TMP/cleanroot/fine" "$TMP/damaged"
+tree="$(git -C "$TMP/damaged" rev-parse 'HEAD^{tree}')"
+rm -f "$TMP/damaged/.git/objects/${tree:0:2}/${tree:2}"
+got="$(audit "$TMP/damaged")"
+[ "$got" = 1 ] && ok "history that git cannot read fails, not clean" || no "an unreadable repo exited $got"
+got="$(audit "$TMP/leakwt")"
+[ "$got" = 1 ] && ok "a linked worktree is scanned" || no "a leaky worktree exited $got"
+got="$(audit "$TMP/leakroot/a-leaky/sub")"
+[ "$got" = 1 ] && ok "a subfolder scans its repo" || no "a subfolder of a leaky repo exited $got"
+got="$(audit "$TMP/leakroot/m-notes")"
+[ "$got" = 2 ] && ok "a folder that is not a repo exits 2, not clean" || no "a non-repo exited $got"
+got="$(AGENT_STD_ROOTS="$TMP/leakroot" audit --all)"
+[ "$got" = 1 ] && ok "--all fails when only an earlier repo leaks" || no "--all over a leaky repo exited $got"
+got="$(AGENT_STD_ROOTS="$TMP/cleanroot" audit --all)"
+[ "$got" = 0 ] && ok "--all skips plain folders without failing" || no "--all over clean repos exited $got"
+got="$(HOME="$TMP/leakhome" audit --all)"
+[ "$got" = 1 ] && ok "--all covers ~/Code by default, as documented" || no "--all skipped ~/Code (exit $got)"
+got="$(AGENT_STD_ROOTS="$TMP/no-such-root" audit --all)"
+[ "$got" = 2 ] && ok "--all that finds no repos exits 2, not clean" || no "--all over nothing exited $got"
+
 # ── repo-audit: twin-dir drift check ─────────────────────────────────────────
 echo "repo-audit:"
 mkdir -p "$TMP/twina" "$TMP/twinb" "$TMP/emptyroot"
@@ -286,6 +368,19 @@ echo "$out" | grep -q '\*\*only-in-a\*\*' && no "unpaired file wrongly flagged" 
 out="$(AGENT_STD_ROOTS="$TMP/emptyroot" "$BIN/repo-audit")"
 echo "$out" | grep -q 'not configured' && ok "twin check is opt-in (skips when unset)" \
                                        || no "unset AGENT_STD_TWIN_DIRS should skip the check"
+
+# work with no copy anywhere else is the risk this section exists to report
+make_repo "$TMP/auditroot/one-disk"
+make_repo "$TMP/auditorigin"
+for r in pushed no-upstream; do git clone -q "$TMP/auditorigin" "$TMP/auditroot/$r"; done
+cd "$TMP/auditroot/no-upstream" && git switch -qc idea && git commit -q --allow-empty -m idea
+out="$(AGENT_STD_ROOTS="$TMP/auditroot" "$BIN/repo-audit" | sed -n '/^## .*unpushed work/,/^## Tracked/p')"
+echo "$out" | grep -q 'one-disk.*unpushed: 1.*no remote' && ok "a repo with no remote is reported" \
+                                                         || no "a repo with no remote was missed: $out"
+echo "$out" | grep -q 'no-upstream.*unpushed: 1' && ok "a branch with no upstream is reported" \
+                                                 || no "a branch with no upstream was missed: $out"
+echo "$out" | grep -q '/pushed ' && no "a fully pushed repo wrongly reported" \
+                                 || ok "a fully pushed repo is not reported"
 
 # ── STANDARD.md ↔ docs/standard/ file links resolve ─────────────────────────
 broken=""
@@ -307,6 +402,14 @@ while IFS= read -r a; do
 done < <(grep -o 'STANDARD\.md#[a-z0-9-]*' "$ROOT/README.md" | sed 's/.*#//' | sort -u)
 [ -z "$broken" ] && ok "every README link into STANDARD.md matches a real heading" \
                  || no "broken README anchors:$broken"
+
+# ── README tree lists every script (a "Keep in sync" rule, now checked) ──────
+listed="$(sed -n '/^bin\/  /,/^tests\//p' "$ROOT/README.md" | grep -oE '[a-z][a-z-]*')"
+missing=""
+for f in "$BIN"/*; do
+  echo "$listed" | grep -qx "$(basename "$f")" || missing="$missing $(basename "$f")"
+done
+[ -z "$missing" ] && ok "the README lists every bin/ script" || no "missing from the README tree:$missing"
 
 # ── check-config.sh: locks down a loose .env ─────────────────────────────────
 echo "check-config.sh:"
@@ -500,6 +603,16 @@ printf '#!/bin/bash\necho hi\n' > "$TMP/gate-widen/templates/git/hooks/pre-push"
 (cd "$TMP/gate-widen" && bin/doc-gate-check) >/dev/null 2>&1
 [ "$?" -eq 1 ] && ok "a new file inside CI's glob that the doc misses fails" \
   || no "widened CI glob should fail"
+
+# ── CI's personal-config guard reads every tracked file ──────────────────────
+# Runs the step's own script from ci.yml against a repo with a planted address.
+echo "personal-config guard:"
+guard="$(awk '/Guard against personal config/{f=1} f&&r&&/^ {0,9}[^ ]/{exit} r{print} f&&/run: \|/{r=1}' "$ROOT/.github/workflows/ci.yml")"
+make_repo "$TMP/guardrepo"
+bash -c "$guard" >/dev/null 2>&1 && ok "a clean repo passes" || no "the guard failed a clean repo"
+mkdir bin && printf '#!/bin/bash\n# someone@%s.com\n' gmail > bin/tool && git add -A
+bash -c "$guard" >/dev/null 2>&1 && no "an address in an extensionless script got through" \
+                                 || ok "an address in an extensionless script fails"
 
 # ── absence-check: zero hits ≠ absent unless the repo owns the surface ───────
 echo "absence-check:"
@@ -751,6 +864,12 @@ check(){ FAKE_GIT="$1" FAKE_LOGIN="$2" PATH="$TMP/ghshim:$PATH" "$BIN/gh-check" 
 check owner-b owner-b && ok "passes when git and gh both use the owner" || no "per-repo login reported as mismatch"
 check owner-a owner-b && no "wrong git login accepted" || ok "fails when git uses another account"
 check owner-b owner-a && no "wrong gh login accepted" || ok "fails when gh uses another account"
+
+make_repo "$TMP/ghroot1/app"; git remote add origin https://github.com/owner-a/app.git
+make_repo "$TMP/ghroot2/lib"; git remote add origin https://github.com/owner-b/lib.git
+out="$(AGENT_STD_ROOTS="$TMP/ghroot1:$TMP/ghroot2" PATH="$TMP/ghshim:$PATH" "$BIN/gh-check" --list)"
+echo "$out" | grep -q '^    app$' && echo "$out" | grep -q '^    lib$' \
+  && ok "--list covers every AGENT_STD_ROOTS root" || no "--list missed a root: $out"
 
 # ── friction: repeats group, closes stick, and a returning problem is flagged ─
 echo "friction:"

@@ -3,7 +3,8 @@
 #
 #   gh-check              # report; exit 1 on mismatch
 #   gh-check --fix        # switch gh to the owning account, then report
-#   gh-check --list       # every local repo, grouped by owning account
+#   gh-check --list       # every repo under $AGENT_STD_ROOTS, grouped by owning account
+#                         # (colon-separated, default ~/Documents/GitHub:~/Code:~/src)
 #
 # The problem it solves: `gh` holds tokens for several accounts but only one is
 # active. Query a private repo owned by an inactive account and GitHub answers
@@ -12,8 +13,8 @@
 # actual cause is the active account.
 #
 # The owner is read from the repo's own origin remote, so there is no list to
-# keep in sync. A hardcoded mapping is what went stale before — the standard
-# said "exactly two zacaiftw repos" when there were eight.
+# keep in sync. A hardcoded mapping is what went stale before: it listed two
+# repos for an account that had eight.
 set -uo pipefail
 
 mode="check"
@@ -39,11 +40,13 @@ owner_of(){ # repo dir → github owner (empty if no origin / not github)
 
 if [ "$mode" = "list" ]; then
   echo "── local repos by owning GitHub account ──"
-  root="${AGENT_STD_ROOT:-$HOME/Documents/GitHub}"
-  for d in "$root"/*/; do
-    d="${d%/}"; [ -d "$d/.git" ] || continue
-    o="$(owner_of "$d")" || continue
-    printf '%s\t%s\t%s\n' "$o" "$(basename "$d")" "$(git -C "$d" remote get-url origin | sed -E 's#.*/##; s#\.git$##')"
+  IFS=":" read -r -a roots <<< "${AGENT_STD_ROOTS:-$HOME/Documents/GitHub:$HOME/Code:$HOME/src}"
+  for root in "${roots[@]}"; do
+    for d in "$root"/*/; do
+      d="${d%/}"; [ -d "$d/.git" ] || continue
+      o="$(owner_of "$d")" || continue
+      printf '%s\t%s\t%s\n' "$o" "$(basename "$d")" "$(git -C "$d" remote get-url origin | sed -E 's#.*/##; s#\.git$##')"
+    done
   done | sort | awk -F'\t' '
     $1!=p { printf "\n  %s\n", $1; p=$1 }
     { if ($2==$3) printf "    %s\n", $2; else printf "    %-28s → %s\n", $2, $3 }'
