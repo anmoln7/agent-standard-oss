@@ -30,6 +30,7 @@ ask:
 ## Scripts (`bin/`)
 
 - **bash, no runtime deps.** Assume macOS/Linux `bash`; keep it POSIX-ish where easy.
+  CI runs the tests on both, and macOS means bash 3.2 and BSD tools.
 - **Config over hardcoding.** Read paths/roots from an env var with a sensible default
   (see `AGENT_STD_ROOTS` in `repo-audit`). Never hardcode a personal path.
 - **Read-only by default.** Audit/report scripts must not mutate a repo. Anything that

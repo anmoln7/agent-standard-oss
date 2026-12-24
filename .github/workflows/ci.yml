@@ -37,7 +37,12 @@ jobs:
         run: bin/doc-gate-check
 
   tests:
-    runs-on: ubuntu-latest
+    # both platforms the scripts promise: macOS has bash 3.2 and BSD tools
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: run script tests
@@ -63,10 +68,12 @@ jobs:
       - name: Guard against personal config leaking in
         run: |
           # This standard is public POLICY; personal CONFIG (emails, tokens, org ids)
-          # must never land here. Fail the build if it does.
-          if grep -rniE '@(gmail|googlemail|outlook|yahoo)\.com|team_[A-Za-z0-9]{15,}|vercel-token-[a-z]' \
-               --include='*.md' --include='*.sh' --exclude-dir=.git . ; then
-            echo "::error::Personal config (email / org id / token) found — keep it out of the public standard."
-            exit 1
-          fi
-          echo "clean: no personal config found"
+          # must never land here. Fail the build if it does. Every tracked text file:
+          # the bin/ scripts have no extension, so a file-type list would skip them.
+          rc=0
+          git grep -nIiE '@(gmail|googlemail|outlook|yahoo)\.com|team_[A-Za-z0-9]{15,}|vercel-token-[a-z]' || rc=$?
+          case "$rc" in
+            1) echo "clean: no personal config found" ;;
+            0) echo "::error::Personal config (email / org id / token) found — keep it out of the public standard."; exit 1 ;;
+            *) echo "::error::the scan itself failed (git grep exit $rc)"; exit 1 ;;
+          esac
