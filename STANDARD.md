@@ -366,7 +366,10 @@ one category per file. The categories that show up everywhere:
 6. **Cargo-cult patterns** — retries, caches, async wrappers where they don't
    fit.
 
-Use the list as the review lens for §10's contract check.
+Use the list as the review lens for §10's contract check. Reviewing changes never
+reaches slop that is already merged, so audit the whole repo now and then too:
+`/agent-standard:slop-audit` lists what to delete and changes nothing until a human
+approves the list.
 
 ### Compile, don't retrieve
 
@@ -395,6 +398,13 @@ again. Record it when it happens, with the workaround, even if nothing failed
 accounts. Fix the source the second time a problem appears, then close it; one that
 comes back means the fix didn't hold. A human picks fixes that touch logins, hooks, or
 settings.
+
+**Read the session history for friction nobody logged.** An agent reports what
+surprised it, not what was merely slow. About once a month, go through recent session
+transcripts for the longest waits, the failures that repeat, and the jobs that took far
+longer than their size explains. Fix the costliest cause, then compare the next month.
+Transcripts hold paths, commands, and sometimes secrets, so keep them and any report on
+them private.
 
 **Guard every surface that reaches the capability.** A hook on the `Read` tool is
 bypassed the moment the agent runs `cat` in `Bash`, and an agent under a blocked
@@ -887,7 +897,11 @@ writing, when a human takes over.
   check (does it parse, does it match the schema, is the required line present);
   reserve model-judged rubrics for what needs judgment, and human review for high
   stakes and tie-breaks. A check nobody can trace to a real defect is upkeep you're
-  paying for nothing.
+  paying for nothing. **Before fixing anything, watch the check fail the way real usage
+  did**; one that passes, or fails for another reason, is testing something else. When
+  tuning instructions, skills, or tools against a set of checks, keep some cases out of
+  the tuning and score them only at the end. If the tuned cases improve and those don't,
+  you fitted the test, not the problem.
 - **Start review from the failure classes agents keep repeating.** Before any
   repo-specific history exists, these recur across agent-written code often
   enough to check on every review: an error caught and dropped (the email that

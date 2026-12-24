@@ -5,6 +5,16 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- **`/agent-standard:slop-audit`:** searches the whole repo for junk code, lists what to
+  delete with evidence, and changes nothing until you approve the list.
+- **§2: read the session history for friction nobody logged,** about once a month.
+- **§8: find the right effort level** by replaying about ten finished tasks at lower
+  levels and grading them blind.
+- **§10: watch a new check fail the way real usage did** before fixing anything, and keep
+  some cases out of the tuning.
+
 ### Changed
 
 - **CI runs the tests on macOS as well as Linux.**

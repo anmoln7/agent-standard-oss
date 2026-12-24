@@ -33,6 +33,14 @@ is the policy for using it.
   at full effort, because a model that isn't capable enough burns tokens failing.
   Avoid "max fan-out" modes that spawn sub-agents recursively at top effort: the
   multiplier, not the per-call price, is what empties a budget.
+- **Find the effort level by replaying your own work.** Take about ten finished tasks
+  that ran at high effort, of different kinds. Rerun each from its original commit and
+  prompt, in a scratch copy with no live effects, at low, medium, and the original
+  level. Change only the effort. Grade with the task's own checks first, then a reviewer
+  who isn't told which level produced which result. Count retries and human fixes as
+  cost. For each kind of task, default to the lowest level that holds up, and write that
+  in your ranking table. One run per level is a hint, not proof: repeat the close calls,
+  and redo the comparison when the model changes.
 - **Cross-vendor via CLI wrapper.** When a harness's subagent/model parameter only
   takes its own vendor's models, reach the other vendor through its CLI: spawn a
   thin wrapper agent whose only job is to write a self-contained prompt, run the
