@@ -126,7 +126,7 @@ waits for your approval.)
 
 Two minutes later your project has its welcome note (`AGENTS.md`), a diary of
 solved problems (`docs/solutions/`), and secret files locked out of history.
-Run `~/agent-standard/bin/adopt --check` anytime for the scorecard — it reports a
+Run `adopt --check` anytime for the scorecard — it reports a
 maturity **level** (L0–L3), where the top level requires the secret-hygiene floor,
 so a repo can't score "almost perfect" while leaking `.env`. `adopt --check --json`
 emits a machine-readable version (with stable `STD-01`…`STD-06` check IDs) to gate
@@ -170,18 +170,10 @@ Some teams want the instruction standard without any hooks, commit helpers, or
 `PATH` automation. This lane is entirely docs-only plus one read-only check —
 nothing here runs code beyond `adopt --check` scanning your files:
 
+Follow the clone and steps 1–3 above, then stop: skip step 4 and the `PATH` line.
+Then check it, which changes nothing:
+
 ```bash
-git clone https://github.com/anmoln7/agent-standard-oss ~/agent-standard
-
-# 1. Make AGENTS.md canonical, CLAUDE.md a one-line include
-[ -f AGENTS.md ] && echo "AGENTS.md exists — merge by hand" || git mv CLAUDE.md AGENTS.md
-printf '@AGENTS.md\n' > CLAUDE.md
-
-# 2. Start a fix log
-mkdir -p docs/solutions
-cp ~/agent-standard/templates/docs/solutions/EXAMPLE-*.md docs/solutions/
-
-# 3. Check compliance — read-only, changes nothing
 ~/agent-standard/bin/adopt --check
 ```
 

@@ -35,8 +35,8 @@
 # (`joi` inside `join`) manufactures false CONFIRMEDs, which is the worse failure
 # for an absence tool. When in doubt, miss and report NOT_FOUND.
 #
-# Read-only: greps and reports, writes nothing. Exit 0 always (a verdict is not
-# a failure); use the printed state, not the exit code.
+# Read-only: greps and reports, writes nothing. Every verdict exits 0 (it is not a
+# failure); use the printed state. Exit 1 means no search ran: bad usage or pattern.
 set -uo pipefail
 
 # ── argument parse ───────────────────────────────────────────────────────────
@@ -97,7 +97,6 @@ scan(){ # scan <pattern> <dir>  → matching lines on stdout
 # whether an off-source control's absence is NOT FOUND vs UNVERIFIED.
 owns_infra(){ # owns_infra <dir>  → exit 0 if the repo ships IaC
   local dir="$1"
-  # filename check below is the reliable signal; the content grep is a fallback.
   find "$dir" -type f \( -name '*.tf' -o -name '*.bicep' -o -name 'Dockerfile*' \
     -o -name 'docker-compose.y*ml' -o -name 'serverless.y*ml' \) \
     -not -path '*/.git/*' -print -quit 2>/dev/null | grep -q . && return 0
@@ -130,6 +129,8 @@ verdict(){
 # Set once per run (in the caller) so has_source() isn't recomputed per control.
 HAS_SRC="yes"
 
+json_str(){ printf '%s' "$1" | tr '\t\r\n' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
 report(){
   local label="$1" pat="$2" dir="$3" off="$4"
   local matches count first state
@@ -139,14 +140,13 @@ report(){
   first="$(printf '%s\n' "$matches" | head -3 | cut -d: -f1-2 | paste -sd'; ' -)"
   if [ "$json" = 1 ]; then
     printf '{"control":"%s","pattern":"%s","hits":%s,"state":"%s","paths":"%s"}\n' \
-      "$label" "$pat" "$count" "$state" "$first"
+      "$(json_str "$label")" "$(json_str "$pat")" "$count" "$state" "$(json_str "$first")"
   else
     printf '%-14s %-11s hits=%-3s %s\n' "$label" "$state" "$count" "$first"
   fi
 }
 
 dir="${2:-.}"
-[ "$mode" = "one" ] && dir="${2:-.}"
 
 if [ "$mode" = "controls" ]; then
   dir="${1:-.}"
@@ -163,6 +163,9 @@ fi
 
 pat="${1:-}"
 [ -n "$pat" ] || { echo "usage: absence-check <pattern> [dir]  |  absence-check --controls [dir]"; exit 1; }
+# scan() hides grep's errors, so a pattern grep rejects would read as zero hits
+printf '' | grep -E -- "$pat" >/dev/null 2>&1
+[ $? -le 1 ] || { echo "absence-check: invalid pattern (extended regex): $pat" >&2; exit 1; }
 has_source "$dir" || HAS_SRC="no"
 # a bare pattern is treated as on-source (its absence is NOT FOUND on zero hits).
 report "$pat" "$pat" "$dir" on

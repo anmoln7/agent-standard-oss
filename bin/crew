@@ -32,6 +32,8 @@ case "$cmd" in
     else repo="$(git rev-parse --show-toplevel 2>/dev/null)"; obj="${1:-}"; fi
     [ -n "${repo:-}" ] || { echo "not in a git repo and no repo path given"; exit 1; }
     [ -n "$obj" ] || { echo "usage: crew add [repo] \"objective\""; exit 1; }
+    # one task per line: escape what would break the row, and undo it in `run`
+    bs='\'; obj=${obj//"$bs"/$bs$bs}; obj=${obj//$'\n'/${bs}n}; obj=${obj//$'\t'/${bs}t}
     printf '%s\t%s\n' "$repo" "$obj" >> "$QUEUE"
     echo "queued: [$(basename "$repo")] $obj"
     ;;
@@ -49,9 +51,10 @@ case "$cmd" in
     echo "Launching $launch of $n task(s)$([ "$use_tmux" -eq 1 ] && echo ' in tmux session crew' || echo ' as background jobs')…"
     stamp="$(date +%H%M%S)"   # unique per batch, so a second `crew run` can't clobber a running batch's files/windows
     i=0
-    while IFS=$'\t' read -r repo obj; do
+    while IFS=$'\t' read -r repo queued; do
       [ -n "$repo" ] || continue
       i=$((i+1))
+      obj="$(printf '%b' "$queued")"
       wtpath="$(cd "$repo" && "$WT" new)"
       # No worktree (e.g. a repo with no commits yet) must stop the task: `cd ""`
       # succeeds, so the agent would start wherever crew runs, which is / under launchd.
@@ -62,14 +65,9 @@ case "$cmd" in
       # Write the prompt to a temp file — robust against #, newlines, quotes, etc.
       # (inlining it into the tmux command string truncates at '#' and breaks on newlines.)
       pf="$QDIR/task-$stamp-$i.prompt"
-      # Hand land-safely a SHORT subject separately from the objective. Passing
-      # the whole objective as the single positional argument made it the commit
-      # subject too, so three merged repos carry a 500-character instruction
-      # paragraph as their subject line — and an agent told to "use X as the
-      # subject" while also told to run `land-safely "<objective>"` had no
-      # compliant move. Objectives are written "<subject> — <detail>", so the
-      # first clause is the subject.
-      obj_subject="$(printf '%s' "$obj" | sed -E 's/ — .*//' | cut -c1-72)"
+      # land-safely needs a short commit subject, not the whole objective. Objectives
+      # are written "<subject> — <detail>", so take the first clause of the first line.
+      obj_subject="$(printf '%s\n' "$obj" | head -1 | sed -E 's/ — .*//' | cut -c1-72)"
       cat > "$pf" <<PROMPT
 $obj
 
@@ -99,11 +97,11 @@ PROMPT
         log="$QDIR/$task.log"
         tmux new-window -t "$SESSION" -n "$task" \
           "cd $(printf %q "$wtpath") && cat $(printf %q "$pf") | claude -p $claude_flags 2>&1 | tee $(printf %q "$log"); echo '--- $task done ---' | tee -a $(printf %q "$log"); exec $SHELL"
-        echo "  ▸ $task  [$(basename "$repo")]  $obj   (tmux window $task, wt: $wtpath, log: $log)"
+        echo "  ▸ $task  [$(basename "$repo")]  $queued   (tmux window $task, wt: $wtpath, log: $log)"
       else
         log="$QDIR/$task.log"
         ( cd "$wtpath" && claude -p $claude_flags < "$pf" >"$log" 2>&1; echo "--- done ---" >>"$log" ) &
-        echo "  ▸ $task  [$(basename "$repo")]  $obj   (bg pid $!, log: $log)"
+        echo "  ▸ $task  [$(basename "$repo")]  $queued   (bg pid $!, log: $log)"
       fi
     done < "$QDIR/batch.tsv"
     rm -f "$QDIR/batch.tsv"

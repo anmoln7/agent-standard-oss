@@ -46,8 +46,8 @@ the skeleton in [STANDARD.md §1](STANDARD.md#1-one-source-of-truth).
 
 ```bash
 tests/run-tests.sh                    # the test suite (isolated HOME + temp repos)
-(for f in bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/pre-commit; do bash -n "$f" || exit 1; done)
-shellcheck -S warning bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/pre-commit
+(for f in bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/*; do bash -n "$f" || exit 1; done)
+shellcheck -S warning bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/*
 ```
 
 ## Conventions
@@ -68,6 +68,10 @@ The traps. (Full past-incident write-ups live in [`docs/solutions/`](docs/soluti
   `land-safely`, and `docs/solutions/scripts-gates-need-explicit-exit-checks.md`).
 - A `for f in ...; do check "$f" && echo ok; done` loop in CI reports only the LAST
   iteration's status. See `docs/solutions/ci-loop-swallows-failures.md`.
+
+- Empty output from a command run with `2>/dev/null` may mean it failed, not that there
+  is nothing to report. Check its exit code first. See
+  `docs/solutions/scripts-no-answer-is-not-a-good-answer.md`.
 
 ## Before shipping
 

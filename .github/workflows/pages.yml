@@ -34,7 +34,7 @@ jobs:
           cp .github/pages.css _site/pages.css
           nav='<p class="site-nav"><a href="index.html">The Standard</a> · <a href="adopters.html">Adopters</a> · <a href="https://github.com/anmoln7/agent-standard-oss">GitHub ↗</a></p>'
           echo "$nav" > /tmp/nav.html
-          pandoc STANDARD.md -s --toc --shift-heading-level-by=0 --no-highlight \
+          pandoc STANDARD.md -s --toc --no-highlight \
             --metadata title="The Agent-Instruction House Standard" \
             -B /tmp/nav.html -c pages.css -o _site/index.html
           pandoc ADOPTERS.md -s --no-highlight \

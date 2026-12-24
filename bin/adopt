@@ -66,9 +66,6 @@ c_agents() { [ -f AGENTS.md ]; }                                      # STD-02
 c_claude() { [ -L CLAUDE.md ] || { [ -f CLAUDE.md ] && head -1 CLAUDE.md | grep -q '^@AGENTS.md'; }; }  # STD-03
 c_fixlog() { [ -d docs/solutions ]; }                                 # STD-04
 
-# Count fix-log entries missing a §2-required field. Advisory only — never
-# feeds the score. EXAMPLE-* are the shipped templates, not the repo's own
-# entries, so they don't count as drift.
 # Advisory only — NOT a scored check. Work that lives on one disk isn't durable;
 # §6 says complete the loop (commit AND push). This surfaces two states: a repo
 # with no remote at all, and a branch with commits its upstream doesn't have.
@@ -109,6 +106,9 @@ gate_compile(){
     || echo "$stack repo, but AGENTS.md \"Before shipping\" has no compile step — add a typecheck/build line (STANDARD.md §1)"
 }
 
+# Count fix-log entries missing a §2-required field. Advisory only — never
+# feeds the score. EXAMPLE-* are the shipped templates, not the repo's own
+# entries, so they don't count as drift.
 fixlog_thin(){
   [ -d docs/solutions ] || return 0
   local f n=0 base
@@ -125,7 +125,13 @@ fixlog_thin(){
   if [ "$n" = 1 ]; then echo "1 fix-log entry is missing required frontmatter"
   else echo "$n fix-log entries are missing required frontmatter"; fi
 }
-c_ignore() { [ -f .gitignore ] && grep -qE '^\.env' .gitignore; }     # STD-05
+# Ask git whether .env is ignored: a pattern match also accepts .env.example. Your
+# personal excludes file is left out, since nobody else who clones the repo has it.
+c_ignore() {                                                          # STD-05
+  [ -f .gitignore ] || return 1
+  if c_git; then git -c core.excludesFile=/dev/null check-ignore -q --no-index .env
+  else grep -qE '^(\*\*/|/)?\.env\*?[[:space:]]*$' .gitignore; fi
+}
 c_sync()   { [ -f AGENTS.md ] && grep -q '^## Keep in sync' AGENTS.md; }  # STD-06
 
 # One concrete remediation per check, keyed by the stable ID. Printed by
@@ -161,9 +167,9 @@ level_gap(){
     0) echo "add an AGENTS.md → reach L1" ;;
     1) c_claude || { echo "point CLAUDE.md at AGENTS.md → toward L2"; return; }
        c_fixlog || { echo "add docs/solutions/ → toward L2"; return; }
-       c_sync   && echo "toward L2" || echo "add a 'Keep in sync' block → toward L2" ;;
+       echo "add a 'Keep in sync' block → toward L2" ;;
     2) c_git    || { echo "save the repo with git → toward L3"; return; }
-       c_ignore && echo "toward L3" || echo "gitignore your .env (secret hygiene) → reach L3" ;;
+       echo "gitignore your .env (secret hygiene) → reach L3" ;;
     *) echo "" ;;
   esac
 }
@@ -366,7 +372,7 @@ if ! c_agents; then
     echo "   standard filename so EVERY assistant reads them (not only Claude)."
     if ask "Rename CLAUDE.md to AGENTS.md (contents unchanged)?"; then
       git mv CLAUDE.md AGENTS.md 2>/dev/null || mv CLAUDE.md AGENTS.md
-      note AGENTS.md
+      note AGENTS.md; note CLAUDE.md
       echo "   ✓ moved. Nothing was lost — same words, better filename."
     fi
   else
@@ -436,15 +442,20 @@ if c_agents && ! c_sync; then
 fi
 
 # ── bonus: pre-commit secret guard ───────────────────────────────────────────
-if c_git && [ -f "$TPL/git/hooks/pre-commit" ]; then
-  hook="$(git rev-parse --git-dir)/hooks/pre-commit"
+# Not when core.hooksPath is set: git then ignores .git/hooks, and the folder it does
+# use is shared, often by every repo on the machine.
+if c_git && [ -f "$TPL/git/hooks/pre-commit" ] && [ -z "$(git config core.hooksPath)" ]; then
+  hook="$(git rev-parse --git-path hooks)/pre-commit"   # right in a linked worktree too
   if [ ! -e "$hook" ]; then
     echo ""
     echo "   ${BOLD}Bonus — a guard that blocks accidental password commits${RST}"
     echo "   (works best with gitleaks installed: brew install gitleaks)"
     if ask "Install the pre-commit secret guard for this project?"; then
-      cp "$TPL/git/hooks/pre-commit" "$hook" && chmod +x "$hook"
-      echo "   ✓ installed — commits containing likely secrets will be stopped."
+      if mkdir -p "$(dirname "$hook")" && cp "$TPL/git/hooks/pre-commit" "$hook" && chmod +x "$hook"; then
+        echo "   ✓ installed — commits containing likely secrets will be stopped."
+      else
+        echo "   ⚠ couldn't write $hook — the guard is NOT installed."
+      fi
     fi
   fi
 fi
@@ -468,11 +479,19 @@ fi
 if c_git && [ "${#changed[@]}" -gt 0 ]; then
   echo ""
   if ask "Save (commit) these changes with git?"; then
-    git add -- ${changed[@]+"${changed[@]}"} 2>/dev/null
+    # Name the files in the commit too, or it takes whatever you had staged. git
+    # rejects the whole list over one path it doesn't know, so drop those.
+    save=()
+    for f in "${changed[@]}"; do
+      git add -- "$f" 2>/dev/null
+      if [ -n "$(git ls-files -- "$f")" ] || git cat-file -e "HEAD:$f" 2>/dev/null; then save+=("$f"); fi
+    done
     # §5: agent involvement is never invisible. This commit is written by a
     # script, so it carries the trailer even though the author line is human.
-    if git commit -q -m "adopt the agent standard" \
-                   -m "Assisted-by: agent-standard adopt (autonomous)" 2>/dev/null; then
+    if [ "${#save[@]}" -gt 0 ] \
+       && git commit -q -m "adopt the agent standard" \
+                   -m "Assisted-by: agent-standard adopt (autonomous)" \
+                   -- "${save[@]}" 2>/dev/null; then
       echo "   ✓ saved. (Undo anytime with: git revert HEAD)"
     else
       echo "   ⚠ couldn't save automatically (git may want your name/email first)."

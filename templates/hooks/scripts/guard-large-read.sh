@@ -49,6 +49,9 @@ case "$tool" in
     limit="$(printf '%s' "$input" | jq -r '.tool_input.limit // empty')"
     # a targeted read already knows what it wants — let it through
     [ -n "$offset" ] || [ -n "$limit" ] && allow
+    # images and PDFs are not read as lines, so a line count says nothing about them
+    case "$file_path" in *.pdf|*.PDF) allow ;; esac
+    [ -f "$file_path" ] && ! LC_ALL=C grep -qI . "$file_path" && allow
     lines="$(count_lines "$file_path")"
     [ "$lines" -le "$MAX_LINES" ] && allow
     block "$lines"

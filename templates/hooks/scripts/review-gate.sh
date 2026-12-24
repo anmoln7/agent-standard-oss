@@ -14,21 +14,23 @@
 # And have your review step write the marker on PASS:
 #   bash .../review-gate.sh --pass code-reviewed
 #
-# Bypass one commit (genuine exception): touch the marker yourself, or set
-#   REVIEW_GATE_OFF=1  in the environment.
+# Genuine exception: commit from your own terminal, which this hook never sees, or
+# start the agent with REVIEW_GATE_OFF=1 in its environment. Prefixing the command
+# (REVIEW_GATE_OFF=1 git commit) does nothing: the hook runs before the command.
 #
 # Per-repo: edit SCOPED_PATTERNS below to require a stricter review for the
 # paths that need it (migrations, core modules, generated specs, ...).
 
 set -uo pipefail
 
-# Session-scoped marker dir. Same repo + same session = same gate.
-marker_dir() {
+# Session-scoped marker dir. Same repo + same session = same gate. The hook gets the
+# session id in its payload; the review step reads it from its shell's environment.
+marker_dir() { # marker_dir [session id]
   local root hash session
   root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
   # Portable short hash: shasum (macOS) or sha256sum (Linux).
   hash="$(printf '%s' "$root" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-12)"
-  session="${CLAUDE_SESSION_ID:-default}"
+  session="${1:-${CLAUDE_CODE_SESSION_ID:-default}}"
   printf '%s/review-gate/%s/%s' "${TMPDIR:-/tmp}" "$hash" "$session"
 }
 
@@ -47,14 +49,14 @@ fi
 
 # --- Gate mode (PreToolUse): read the tool payload from stdin ---------------
 payload="$(cat)"
-if command -v jq >/dev/null 2>&1; then
-  cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty')"
-else
-  # jq-less fallback: pull the first "command":"..." value.
-  cmd="$(printf '%s' "$payload" \
-    | grep -o '"command"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 \
-    | sed 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')"
-fi
+field() { # field <jq path> <key> — without jq, take the first "key":"..." value
+  if command -v jq >/dev/null 2>&1; then printf '%s' "$payload" | jq -r "$1 // empty"
+  else
+    printf '%s' "$payload" | grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 \
+      | sed 's/.*:[[:space:]]*"\([^"]*\)"$/\1/'
+  fi
+}
+cmd="$(field .tool_input.command command)"
 
 # Only gate git commits; let everything else pass untouched.
 case "${cmd:-}" in
@@ -62,14 +64,15 @@ case "${cmd:-}" in
   *) exit 0 ;;
 esac
 
-dir="$(marker_dir)"
+dir="$(marker_dir "$(field .session_id session_id)")"
 blocked=0
 
 block() {
   echo "" >&2
   echo "  BLOCKED: $1 required before commit (STANDARD.md §2, §5)" >&2
   echo "  Run the review, then retry the commit." >&2
-  echo "  Bypass a genuine exception: REVIEW_GATE_OFF=1 git commit ..." >&2
+  echo "  Marker expected in: $dir" >&2
+  echo "  Genuine exception? Ask the user to commit from their own terminal." >&2
   blocked=1
 }
 

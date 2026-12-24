@@ -44,6 +44,14 @@ out="$("$BIN/pr-risk" classify main)"
 [ "$(echo "$out" | tail -1)" = "routine" ] && ok "same signatures classify routine after 2 approvals" \
                                            || no "expected routine, got: $(echo "$out" | tail -1)"
 
+# "routine" means auto-merge, so a question it cannot answer must never get it
+for bad in "classify no-such-base" "clasify main"; do
+  # shellcheck disable=SC2086
+  if out="$("$BIN/pr-risk" $bad 2>/dev/null)" || [ "$(echo "$out" | tail -1)" = "routine" ]; then
+    no "pr-risk $bad was accepted: $out"
+  else ok "pr-risk $bad fails instead of answering routine"; fi
+done
+
 # ── pr-risk: approvals made on GitHub (not via pr-approve) still teach it ────
 # Fake gh: one merged held PR that added AGENTS.md, one open held PR from 2020,
 # one open un-held PR. Answers by argv shape, like the real CLI's subcommands.
@@ -120,8 +128,41 @@ w3="$("$BIN/wt" new)"
 [ "$w3" = "$w1" ] && ok "freed worktree is reused" || no "expected reuse of $w1, got $w3"
 "$BIN/wt" clean >/dev/null 2>&1
 
+# the same, at the same moment: with an idle tree to fight over, and with none
+shared=0; failed=0
+for start in idle none idle none idle none; do
+  if [ "$start" = idle ]; then w="$("$BIN/wt" new)"; "$BIN/wt" free "$w" >/dev/null; fi
+  : > "$TMP/wtout"
+  for _ in 1 2 3 4; do "$BIN/wt" new >> "$TMP/wtout" 2>/dev/null & done; wait
+  [ "$(sort -u "$TMP/wtout" | grep -c .)" = "$(grep -c . "$TMP/wtout")" ] || shared=$((shared+1))
+  [ "$(grep -c . "$TMP/wtout")" = 4 ] || failed=$((failed+1))
+  "$BIN/wt" clean >/dev/null 2>&1
+done
+[ "$shared" = 0 ] && ok "parallel wt-new calls never share a worktree" || no "a worktree was shared in $shared of 6 rounds"
+[ "$failed" = 0 ] && ok "every parallel wt-new call gets a worktree" || no "a call came back empty in $failed of 6 rounds"
+
+w1="$("$BIN/wt" new)"; w2="$("$BIN/wt" new)"; echo work > "$w1/unsaved"
+"$BIN/wt" clean >/dev/null 2>&1
+[ -f "$w1/unsaved" ] && [ ! -d "$w2" ] && ok "wt clean keeps a worktree with uncommitted work" \
+                                       || no "wt clean lost work, or kept a clean worktree"
+"$BIN/wt" clean --force >/dev/null 2>&1
+[ ! -d "$w1" ] && ok "wt clean --force removes it" || no "wt clean --force left $w1"
+
 # ── land-safely: failing tests must gate (abort before push) ─────────────────
 echo "land-safely:"
+make_repo "$TMP/takenorigin"
+cd "$TMP" && git clone -q "$TMP/takenorigin" taken && cd taken || exit 1
+git branch land/my-change && echo new > new.txt
+"$BIN/land-safely" "my change" >/dev/null 2>&1 && no "a taken branch name reported success" \
+                                              || ok "a taken branch name stops the run"
+[ "$(git rev-parse main)" = "$(git rev-parse origin/main)" ] && [ -f new.txt ] \
+  && ok "and leaves main and your changes alone" || no "work was committed to main"
+"$BIN/land-safely" "title" -m >/dev/null 2>&1 & pid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+if kill "$pid" 2>/dev/null; then no "-m without a value hangs"
+elif wait "$pid"; then no "-m without a value was accepted"
+else ok "-m without a value is refused"; fi
+
 if command -v npm >/dev/null 2>&1; then
   make_repo "$TMP/gaterepo-origin"
   cd "$TMP" && git clone -q "$TMP/gaterepo-origin" gaterepo && cd gaterepo || exit 1
@@ -185,6 +226,17 @@ lvl="$("$BIN/adopt" --check --json 2>/dev/null | sed 's/.*"level":\([0-9]*\).*/\
 printf '.env\n' > .gitignore
 lvl="$("$BIN/adopt" --check --json 2>/dev/null | sed 's/.*"level":\([0-9]*\).*/\1/')"
 [ "$lvl" = "3" ] && ok "adding secret hygiene reaches L3" || no "expected L3 after .gitignore, got L$lvl"
+for rule in .env.example .envrc '.env.*'; do
+  printf '%s\n' "$rule" > .gitignore
+  "$BIN/adopt" --check --json | grep -q '"id":"STD-05","key":"gitignore_env","pass":false' \
+    && ok "ignoring only $rule does not count as ignoring .env" || no "$rule passed the .env check"
+done
+for rule in /.env '.env*' '**/.env'; do
+  printf '%s\n' "$rule" > .gitignore
+  "$BIN/adopt" --check --json | grep -q '"id":"STD-05","key":"gitignore_env","pass":true' \
+    && ok "$rule counts as ignoring .env" || no "$rule failed the .env check"
+done
+printf '.env\n' > .gitignore
 # The JSON contract exposes stable check IDs.
 "$BIN/adopt" --check --json 2>/dev/null | grep -q '"id":"STD-05"' \
   && ok "--json exposes stable check IDs (STD-05)" || no "STD-05 id missing from --json"
@@ -267,6 +319,19 @@ if echo "$out" | grep -q "skipped \[emptyrepo\]" && [ ! -s "$TMP/agent-ran" ]; t
 else
   no "agent started without a worktree (in: $(cat "$TMP/agent-ran"))"
 fi
+
+# a queued objective is one line in the queue but must reach the agent whole
+obj="$(printf 'fix the parser\n\tkeep C:\\new as is\nthen the docs')"
+PATH="$TMP/shim:$PATH" "$BIN/crew" clear >/dev/null
+rm -f "$HOME"/.config/agent-standard/crew/*.prompt
+PATH="$TMP/shim:$PATH" "$BIN/crew" add "$TMP/crewrepo" "$obj" >/dev/null
+[ "$(grep -c . "$HOME/.config/agent-standard/crew/queue.tsv")" = 1 ] \
+  && ok "a multi-line objective is one task" || no "a multi-line objective was split"
+PATH="$TMP/shim:$PATH" "$BIN/crew" run >/dev/null 2>&1
+prompt="$(cat "$HOME"/.config/agent-standard/crew/*.prompt 2>/dev/null)"
+case "$prompt" in "$obj"*) ok "the agent gets every line of it" ;; *) no "the agent got: $(echo "$prompt" | head -3)" ;; esac
+echo "$prompt" | grep -q 'land-safely -m "fix the parser" "fix the parser"' \
+  && ok "its first line becomes the commit subject" || no "wrong commit subject in the prompt"
 
 # ── install.sh: one-liner installer ──────────────────────────────────────────
 echo "install.sh:"
@@ -369,6 +434,13 @@ out="$(AGENT_STD_ROOTS="$TMP/emptyroot" "$BIN/repo-audit")"
 echo "$out" | grep -q 'not configured' && ok "twin check is opt-in (skips when unset)" \
                                        || no "unset AGENT_STD_TWIN_DIRS should skip the check"
 
+# every finding in the report counts, or the weekly number reads as all clear
+make_repo "$TMP/countroot/x/dup"; make_repo "$TMP/countroot/y/dup"; touch "$TMP/countroot/old.zip"
+out="$(AGENT_STD_ROOTS="$TMP/countroot" "$BIN/repo-audit")"
+# 2 repos without AGENTS.md + 2 with no remote + 1 duplicate name + 1 zip
+echo "$out" | grep -q 'Issues flagged: 6\.' && ok "duplicates and zips are counted" \
+  || no "expected 6 issues, got: $(echo "$out" | grep 'Issues flagged')"
+
 # work with no copy anywhere else is the risk this section exists to report
 make_repo "$TMP/auditroot/one-disk"
 make_repo "$TMP/auditorigin"
@@ -423,15 +495,35 @@ perms="$(stat -c '%a' .env.local 2>/dev/null || stat -f '%Lp' .env.local)"
 echo "review-gate.sh:"
 GATE="$BIN/../templates/hooks/scripts/review-gate.sh"
 make_repo "$TMP/gaterepo" >/dev/null
-export CLAUDE_SESSION_ID="test-gate" TMPDIR="$TMP/gatetmp"
-printf '{"tool_input":{"command":"git commit -m x"}}' | bash "$GATE" >/dev/null 2>&1
+export TMPDIR="$TMP/gatetmp"
+# As in Claude Code: the hook learns the session from its payload, and the review
+# step from the environment of the shell it runs in.
+commit_in(){ printf '{"session_id":"%s","tool_input":{"command":"git commit -m x"}}' "$1" | PATH="${2:-$PATH}" bash "$GATE" 2>&1; }
+out="$(commit_in s1)"
 [ "$?" -eq 2 ] && ok "commit blocked when no review marker" || no "expected exit 2 with no marker"
-printf '{"tool_input":{"command":"ls"}}' | bash "$GATE" >/dev/null 2>&1
+echo "$out" | grep -q 'REVIEW_GATE_OFF=1 git commit' \
+  && no "it advertises a bypass that the hook never sees" || ok "it does not advertise a bypass that cannot work"
+printf '{"session_id":"s1","tool_input":{"command":"ls"}}' | bash "$GATE" >/dev/null 2>&1
 [ "$?" -eq 0 ] && ok "non-commit command passes through" || no "non-commit should exit 0"
-bash "$GATE" --pass code-reviewed >/dev/null 2>&1
-printf '{"tool_input":{"command":"git commit -m x"}}' | bash "$GATE" >/dev/null 2>&1
+CLAUDE_CODE_SESSION_ID=s1 bash "$GATE" --pass code-reviewed >/dev/null 2>&1
+commit_in s1 >/dev/null
 [ "$?" -eq 0 ] && ok "commit allowed after marker written" || no "expected exit 0 after marker"
-unset CLAUDE_SESSION_ID TMPDIR
+commit_in s2 >/dev/null
+[ "$?" -eq 2 ] && ok "a review in one session does not unlock another" || no "session s2 was unlocked by s1's review"
+unset TMPDIR
+
+# ── guard-large-read.sh: long text is blocked, an image is not ───────────────
+echo "guard-large-read.sh:"
+if command -v jq >/dev/null 2>&1; then
+  READGUARD="$BIN/../templates/hooks/scripts/guard-large-read.sh"
+  awk 'BEGIN{for(i=0;i<400;i++)print "x"}' > "$TMP/long.txt"
+  { printf '\211PNG\r\n\032\n\000\000\000\rIHDR'; cat "$TMP/long.txt"; } > "$TMP/pic.png"
+  reads(){ printf '{"tool_name":"Read","tool_input":{"file_path":"%s"}}' "$1" | bash "$READGUARD"; }
+  reads "$TMP/long.txt" | grep -q '"block"' && ok "a long text file is blocked" || no "a long text file got through"
+  reads "$TMP/pic.png" | grep -q '"allow"' && ok "an image is allowed" || no "an image was blocked for its line count"
+else
+  echo "  - skipped (jq not installed)"
+fi
 
 # ── ratchet.sh: fails only when a metric increases ───────────────────────────
 echo "ratchet.sh:"
@@ -527,6 +619,27 @@ git log -1 --shortstat 2>/dev/null | grep -q 'deletion' \
   && no "adopt must not delete lines when adopting an existing repo" \
   || ok "adopt only adds when adopting a repo that already has files"
 
+# it saves exactly what it touched: work you had already staged is still yours
+make_repo "$TMP/adoptstaged" >/dev/null
+printf 'notes\n' > CLAUDE.md && git add CLAUDE.md && git commit -qm notes
+echo mine > mine.txt && git add mine.txt
+"$BIN/adopt" --yes >/dev/null 2>&1
+git show --name-only --format= HEAD | grep -qx AGENTS.md && ! git show --name-only --format= HEAD | grep -qx mine.txt \
+  && [ "$(git status --porcelain)" = "A  mine.txt" ] \
+  && ok "adopt commits only its own files" || no "adopt's commit is wrong; left over: $(git status --porcelain | tr '\n' ' ')"
+
+# the secret guard must land where git looks, which in a linked worktree is the main repo
+make_repo "$TMP/adoptwtmain" >/dev/null
+git worktree add -q "$TMP/adoptwt" -b adoptwt && cd "$TMP/adoptwt" || exit 1
+"$BIN/adopt" --yes >/dev/null 2>&1
+[ -x "$(git rev-parse --git-path hooks)/pre-commit" ] \
+  && ok "the secret guard works from a linked worktree" || no "the guard is not where git looks for hooks"
+make_repo "$TMP/adoptshared" >/dev/null
+mkdir "$TMP/sharedhooks" && git config core.hooksPath "$TMP/sharedhooks"
+"$BIN/adopt" --yes >"$TMP/adoptshared.out" 2>&1
+[ -z "$(ls "$TMP/sharedhooks")" ] && ! grep -q '✓ installed' "$TMP/adoptshared.out" \
+  && ok "adopt leaves a shared hooks folder alone" || no "adopt wrote to core.hooksPath, or claimed an install git ignores"
+
 # ── doc-gate-check: AGENTS.md commands stay pinned to the CI gates ───────────
 echo "doc-gate-check:"
 GATE_SRC="$BIN/doc-gate-check"
@@ -560,8 +673,6 @@ printf 'jobs: {}\n' > "$TMP/gate-absent/.github/workflows/ci.yml"
 [ "$?" -eq 1 ] && ok "a missing gate on both sides fails (no empty-match pass)" \
   || no "both-empty should fail, not pass"
 
-# the file-set pair compares resolved paths, not strings: CI globs a directory
-# where the doc names one file, so only real coverage differences may fail
 gate_files_fixture() {   # $1 = dir; a fixture with the real globbable trees
   rm -rf "$1"; mkdir -p "$1/.github/workflows"
   cp -R "$ROOT/bin" "$ROOT/tests" "$ROOT/templates" "$ROOT/install.sh" "$1/"
@@ -598,11 +709,11 @@ make_repo "$TMP/foreign" >/dev/null
   || no "running outside its own repo must exit 2, not report ok"
 
 gate_files_fixture "$TMP/gate-widen"
-# a new hook lands in CI's glob; the doc names only pre-commit and misses it
-printf '#!/bin/bash\necho hi\n' > "$TMP/gate-widen/templates/git/hooks/pre-push"
-(cd "$TMP/gate-widen" && bin/doc-gate-check) >/dev/null 2>&1
-[ "$?" -eq 1 ] && ok "a new file inside CI's glob that the doc misses fails" \
-  || no "widened CI glob should fail"
+# a hook added later must be covered without anyone editing the command
+echo 'if ((' > "$TMP/gate-widen/templates/git/hooks/pre-push"
+(cd "$TMP/gate-widen" && bash -c "$doc_syntax") >/dev/null 2>&1 \
+  && no "a new git hook is not covered by the documented command" \
+  || ok "the documented syntax command covers a new git hook"
 
 # ── CI's personal-config guard reads every tracked file ──────────────────────
 # Runs the step's own script from ci.yml against a repo with a planted address.
@@ -625,6 +736,15 @@ state(){ "$BIN/absence-check" --json "$1" "$2" | sed -E 's/.*"state":"([^"]+)".*
 
 [ "$(state 'requireAuth' "$ac_repo")" = "CONFIRMED" ] \
   && ok "a found control is CONFIRMED" || no "requireAuth should be CONFIRMED"
+
+# a search that could not run is not a search that found nothing
+"$BIN/absence-check" 'requireAuth(' "$ac_repo" >/dev/null 2>&1 \
+  && no "an invalid pattern got a verdict" || ok "an invalid pattern is an error, not NOT_FOUND"
+if command -v jq >/dev/null 2>&1; then
+  { "$BIN/absence-check" --json --controls "$ac_repo"; "$BIN/absence-check" --json 'say "\(hi\)"' "$ac_repo"; } \
+    | jq -es 'length==7 and .[6].pattern=="say \"\\(hi\\)\""' >/dev/null 2>&1 \
+    && ok "--json is valid JSON for every pattern" || no "--json printed broken JSON"
+fi
 
 # off-source control, no IaC in the repo → UNVERIFIED, never a false NOT_FOUND
 line="$("$BIN/absence-check" --controls "$ac_repo" | awk '$1=="backups"{print $2}')"
@@ -750,9 +870,10 @@ line="$("$BIN/absence-check" --controls "$empty_repo" | awk '$1=="auth"{print $2
 # a bundled chunk (minified vendor code) is not the app's source: a control name
 # inside chunk-*.mjs or a Resources/ app bundle must not confirm a control.
 bundle_repo="$TMP/acrepo-bundle"
-mkdir -p "$bundle_repo/dist/chunks"
+mkdir -p "$bundle_repo/src" "$bundle_repo/public/chunks"   # not dist/, which is skipped by name
 printf 'const x=1\n' > "$bundle_repo/src/app.ts"  # real source so scope isn't empty
-printf 'var a=service_account,b=client_secret\n' > "$bundle_repo/dist/chunks/chunk-24HTWSHD.mjs"
+printf 'var a=service_account,b=client_secret\n' > "$bundle_repo/public/chunk-24HTWSHD.mjs"
+printf 'var a=service_account,b=client_secret\n' > "$bundle_repo/public/chunks/vendor.js"
 # the chunk is excluded, so this must NOT be CONFIRMED. With no IaC and secrets
 # being off-source, the honest verdict is UNVERIFIED — the point is it's not a
 # false CONFIRMED off a bundled file.

@@ -18,15 +18,16 @@
 #   8. push + open PR via gh                     [auto]
 set -uo pipefail
 
+usage(){ echo "usage: land-safely [--dry-run] [-m \"commit subject\"] \"PR title\""; exit 1; }
 dry=""; title=""; subject_arg=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run)    dry=1; shift ;;
-    -m|--subject) subject_arg="${2:-}"; shift 2 ;;
+    -m|--subject) [ $# -ge 2 ] || usage; subject_arg="$2"; shift 2 ;;
     *)            title="$1"; shift ;;
   esac
 done
-[ -n "$title" ] || { echo "usage: land-safely [--dry-run] [-m \"commit subject\"] \"PR title\""; exit 1; }
+[ -n "$title" ] || usage
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "not a git repo"; exit 1; }
 run(){ echo "  \$ $*"; [ -n "$dry" ] || "$@"; }
 # gate: like run, but a nonzero exit ABORTS the pipeline (set -e is not on).
@@ -42,25 +43,19 @@ target_branch="$base"
 if [ "$base" = "$default" ]; then
   slug="land/$(echo "$title" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-' | cut -c1-40)"
   target_branch="$slug"
-  run git switch -c "$slug"
+  # going on would commit to the default branch and open a PR for the old branch
+  run git switch -c "$slug" || {
+    echo "🛑 could not create branch $slug — nothing committed or pushed."
+    echo "   If it is left from an earlier run, 'git switch' to it, or use another title."
+    exit 1
+  }
 else
   echo "  (already on branch: $base)"
 fi
 
 # 2. commit work (the global pre-commit gitleaks hook runs here)
-# The title becomes the commit SUBJECT, so it must be one short line. Agents are
-# handed a long objective and pass the whole thing here, which produced commits
-# whose subject was a paragraph of prompt text. Keep the first line, cap it, and
-# put any remainder in the body where it belongs.
-# The commit subject and the objective are DIFFERENT things, and conflating them
-# is what produced 500-character commit subjects in three merged repos. An agent
-# handed one positional argument had no compliant move: the same string was both
-# "what to do" and "what to call it".
-#
-#   -m "docs: add AGENTS.md"   → explicit subject, always wins
-#   (omitted)                  → derive one: em-dash clause, else first line
-#
-# Deriving is the fallback, not the contract. Callers should pass -m.
+# The subject must be one short line. Callers should pass -m; without it, derive one
+# from the title (up to an em-dash, else the first line) and put the rest in the body.
 if [ -n "$subject_arg" ]; then
   subject="$(printf '%s' "$subject_arg" | head -1 | cut -c1-72)"
 else

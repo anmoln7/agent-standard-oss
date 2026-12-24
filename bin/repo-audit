@@ -38,11 +38,13 @@ done
 # NB: ${repos[@]+...} guards — macOS /bin/bash 3.2 + set -u errors on
 # expanding an EMPTY array, so every "${repos[@]}" below uses the guard form.
 echo "## Duplicate project names (same name in >1 location)"
-printf '%s\n' ${repos[@]+"${repos[@]}"} | sed "s#.*/##" | sort | uniq -d | while read -r dup; do
+# loops that count read from <( ): a loop at the end of a pipe counts in a subshell
+while read -r dup; do
   [ -z "$dup" ] && continue
+  issues=$((issues+1))
   echo "- **$dup**:"
   printf '%s\n' ${repos[@]+"${repos[@]}"} | grep -E "/$dup\$" | sed "s#$HOME#~#; s/^/    - /"
-done
+done < <(printf '%s\n' ${repos[@]+"${repos[@]}"} | sed "s#.*/##" | sort | uniq -d)
 echo ""
 
 # 2. Git repos missing AGENTS.md (unstandardized)
@@ -88,8 +90,9 @@ for root in "${ROOTS[@]}"; do
     case "$p" in */_archive*) continue;; esac
     [ -d "$p/.git" ] || { echo "- ${p/$HOME/~}  (no git — download)"; issues=$((issues+1)); }
   done
-  find "$root" -maxdepth 1 -name '*.zip' 2>/dev/null | grep -v '/_archive' \
-    | sed "s#$HOME#~#; s/^/- /; s/\$/  (zip)/"
+  while IFS= read -r z; do
+    echo "- ${z/$HOME/~}  (zip)"; issues=$((issues+1))
+  done < <(find "$root" -maxdepth 1 -name '*.zip' 2>/dev/null | grep -v '/_archive')
 done
 echo ""
 

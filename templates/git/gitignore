@@ -1,6 +1,6 @@
 **/.claude/settings.local.json
 
-# --- secrets & local junk (added by automation toolkit 2026-06-28) ---
+# --- secrets & local junk ---
 .env
 .env.*
 !.env.example

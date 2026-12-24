@@ -7,7 +7,8 @@
 #   wt status     # list this repo's worktrees and whether each looks busy
 #   wt free <path># mark a worktree idle (does not delete; reusable)
 #   wt rm <path>  # remove a worktree
-#   wt clean      # remove all worktrees for this repo
+#   wt clean      # remove this repo's worktrees, keeping any with uncommitted work
+#   wt clean --force   # remove those too; the uncommitted work is LOST
 set -uo pipefail
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "not a git repo"; exit 1; }
 root="$(git rev-parse --show-toplevel)"
@@ -21,6 +22,11 @@ defbr="$(git symbolic-ref --short HEAD 2>/dev/null || echo main)"
 # uncommitted changes" alone is not a safe idle test). The marker lives in the
 # worktree's private git dir, outside the working tree, so it never dirties status.
 claim_file() { echo "$(git -C "$1" rev-parse --git-dir 2>/dev/null)/wt-claimed"; }
+# noclobber creates the file only if it is absent, in one step: checking first and
+# creating after lets two callers both see it absent.
+claim() { ( set -C; : > "$(claim_file "$1")" ) 2>/dev/null; }
+# A git error is not a clean tree: a worktree still being created answers with one.
+is_clean() { local out; out="$(git -C "$1" status --porcelain 2>/dev/null)" && [ -z "$out" ]; }
 
 cmd="${1:-new}"
 case "$cmd" in
@@ -29,20 +35,24 @@ case "$cmd" in
     for d in "$base"/wt*; do
       [ -d "$d/.git" ] || [ -f "$d/.git" ] || continue
       [ -e "$(claim_file "$d")" ] && continue
-      if [ -z "$(git -C "$d" status --porcelain 2>/dev/null)" ]; then
-        touch "$(claim_file "$d")"
-        echo "$d"; exit 0
-      fi
+      if is_clean "$d" && claim "$d"; then echo "$d"; exit 0; fi
     done
     # else create a fresh one on a UNIQUE new branch (never check out an in-use branch).
-    n=1; while [ -e "$base/wt$n" ] || git show-ref --verify -q "refs/heads/wt-$repo-$n"; do n=$((n+1)); done
+    # mkdir reserves the number: only one of several parallel callers can create it.
+    n=1
+    while git show-ref --verify -q "refs/heads/wt-$repo-$n" || ! mkdir "$base/wt$n" 2>/dev/null; do
+      [ -w "$base" ] || { echo "wt: cannot write to $base" >&2; exit 1; }
+      n=$((n+1))
+    done
     p="$base/wt$n"
     # base the new branch on the local default branch's commit (fall back to HEAD).
     start="$(git rev-parse -q --verify "$defbr" 2>/dev/null || git rev-parse HEAD)"
-    if ! git worktree add -q -b "wt-$repo-$n" "$p" "$start" 2>/tmp/wt.err; then
-      echo "wt: failed to create worktree:" >&2; cat /tmp/wt.err >&2; exit 1
+    if ! err="$(git worktree add -q -b "wt-$repo-$n" "$p" "$start" 2>&1)"; then
+      rmdir "$p" 2>/dev/null
+      echo "wt: failed to create worktree:" >&2; echo "$err" >&2; exit 1
     fi
-    touch "$(claim_file "$p")"
+    # another caller may have claimed it as idle the moment it was ready
+    claim "$p" || exec "$0" new
     echo "$p"
     ;;
   status)
@@ -71,8 +81,14 @@ case "$cmd" in
     git worktree remove "$2" && echo "removed $2"
     ;;
   clean)
-    for d in "$base"/wt*; do [ -d "$d" ] && git worktree remove --force "$d" 2>/dev/null && echo "removed $d"; done
+    force=""; [ "${2:-}" = "--force" ] && force="--force"
+    for d in "$base"/wt*; do
+      [ -d "$d" ] || continue
+      # without --force, git refuses when there are modified or untracked files
+      if git worktree remove ${force:+"$force"} "$d" 2>/dev/null; then echo "removed $d"
+      else echo "KEPT $d (uncommitted work; 'wt clean --force' deletes it)"; fi
+    done
     git worktree prune
     ;;
-  *) echo "wt: new | status | free <path> | rm <path> | clean" ;;
+  *) echo "wt: new | status | free <path> | rm <path> | clean [--force]" ;;
 esac

@@ -17,6 +17,15 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Changed
 
+- **`adopt --check` is stricter about `.env` (STD-05).** It asks git whether `.env` itself
+  is ignored. Ignoring only `.env.example`, `.env.*`, or `.env*.local` used to pass and now
+  fails; `/.env` and `**/.env` used to fail and now pass. A repo that relied on the old
+  match drops to L2 until it ignores `.env`.
+- **`wt clean` keeps worktrees with uncommitted work.** `wt clean --force` removes them.
+- **`review-gate.sh` no longer reads `CLAUDE_SESSION_ID`.** It takes the session from the
+  hook's payload and `CLAUDE_CODE_SESSION_ID`. Copy the new version into your repo.
+- **CI runs the documented syntax command itself,** so `doc-gate-check` only has to compare
+  lines. Both commands now cover every file in `templates/git/hooks/`.
 - **CI runs the tests on macOS as well as Linux.**
 - **§7, §8, and §11 moved to `docs/standard/`.** `STANDARD.md` keeps their headings, core
   rules, and a pointer, so existing links still work. The website has a page for each.
@@ -33,6 +42,23 @@ All notable changes to agent-standard are documented here. Versions follow
 
 ### Fixed
 
+- **`wt` never gives two agents the same worktree.** Calls made at the same moment could
+  share one, or fail.
+- **`pr-risk` gives no verdict when it cannot read the diff.** A bad base or a mistyped
+  command answered `routine`, which means auto-merge.
+- **`land-safely` stops when its branch name is taken.** It committed to the default branch
+  and opened a PR for the old branch. `-m` without a value no longer hangs.
+- **`review-gate.sh` keeps sessions apart.** One review unlocked commits in every session,
+  and the bypass it printed never worked.
+- **`adopt` commits only its own files,** not what you had already staged. The secret guard
+  is installed where git looks for it, including from a linked worktree, and is left out
+  when `core.hooksPath` points at a shared folder.
+- **`absence-check` rejects an invalid pattern** instead of reporting `NOT_FOUND`, and
+  `--json` is valid JSON for every pattern.
+- **`crew add` keeps a multi-line objective whole.** Only its first line reached the agent.
+- **`guard-large-read.sh` allows images and PDFs.** It blocked them by line count.
+- **`repo-audit` counts duplicate names and stray zips** in its total.
+- **The README's `adopt --check` line works after the one-line install.**
 - **`secrets-audit` fails when it should.** It printed the secrets it found and then
   exited 0, so nothing could gate on it. It now exits 1 for a secret or a scan that
   could not read the history (`gitleaks` itself exits 0 for that), and 2 when there was

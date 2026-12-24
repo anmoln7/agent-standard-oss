@@ -13,16 +13,11 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: bash syntax check
         run: |
-          status=0
-          for f in bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/*; do
-            [ -f "$f" ] || continue
-            if bash -n "$f"; then echo "ok: $f"; else echo "SYNTAX ERROR: $f"; status=1; fi
-          done
-          exit "$status"
+          (for f in bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/*; do bash -n "$f" || exit 1; done)
       - name: shellcheck
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
-          shellcheck -S warning bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/pre-commit
+          shellcheck -S warning bin/* install.sh tests/*.sh templates/hooks/scripts/*.sh templates/git/hooks/*
       - name: CRLF regression check
         run: |
           status=0

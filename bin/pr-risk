@@ -96,6 +96,7 @@ count_for() { awk -F'\t' -v s="$1" '$2==s{print $1}' "$LOG" | head -1; }
 
 cmd="${1:-classify}"
 case "$cmd" in
+  classify|learn) ;;   # handled below, once there is a diff to read
   patterns)
     echo "Known patterns (count <tab> signature), threshold=$THRESHOLD:"
     sort -rn "$LOG" | sed 's/^/  /'
@@ -137,9 +138,13 @@ case "$cmd" in
     [ "$found" -eq 0 ] && echo "  no held PRs older than $days days."
     exit 0
     ;;
+  *) echo "usage: pr-risk classify|learn|patterns [base] | learn-pr <owner/repo> <n> | sync | held [days]"; exit 1 ;;
 esac
 
 base="${2:-$(base_default)}"
+# An unreadable diff looks like an empty one, and empty means routine: auto-merge.
+git diff --name-only "$base"...HEAD >/dev/null 2>&1 \
+  || { echo "pr-risk: cannot compare HEAD with '$base' — no verdict" >&2; exit 1; }
 sigs="$(signatures "$base")"
 [ -z "$sigs" ] && { echo "(no diff vs $base)"; echo "routine"; exit 0; }
 
@@ -163,5 +168,4 @@ case "$cmd" in
   learn)
     bump "$sigs"   # called when you approve a PR from its own branch
     ;;
-  *) echo "usage: pr-risk classify|learn|patterns [base] | learn-pr <owner/repo> <n> | sync | held [days]"; exit 1 ;;
 esac
