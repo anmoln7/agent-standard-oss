@@ -1,6 +1,6 @@
 {
   "name": "agent-standard",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Adopt and enforce the agent standard: one canonical AGENTS.md, a CLAUDE.md include, a docs/solutions/ fix log, and secret hygiene.",
   "author": { "name": "anmoln7" },
   "homepage": "https://anmoln7.github.io/agent-standard-oss/",

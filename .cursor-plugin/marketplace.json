@@ -1,11 +1,11 @@
 {
   "name": "agent-standard",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "owner": { "name": "anmoln7" },
   "plugins": [
     {
       "name": "agent-standard",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "description": "Adopt and enforce the agent standard (AGENTS.md canonical, CLAUDE.md include, fix log, secret hygiene).",
       "source": {
         "source": "url",

@@ -3,7 +3,16 @@
 All notable changes to agent-standard are documented here. Versions follow
 `MAJOR.MINOR.PATCH`.
 
-## [Unreleased]
+## [0.11.0] - 2026-12-24
+
+A full audit of the scripts, plus a slimmer `STANDARD.md`. Before you upgrade:
+
+- **CI can turn red.** `adopt --check` now fails a repo whose `.gitignore` does not cover
+  `.env` itself. Add a line with `.env` to fix it.
+- **Copied hooks do not update themselves.** If you use `review-gate.sh` or
+  `guard-large-read.sh`, copy the new versions into your repo.
+- **`wt clean` keeps worktrees with uncommitted work.** Use `wt clean --force` if a script
+  relied on the old behavior.
 
 ### Added
 
