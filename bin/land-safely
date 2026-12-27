@@ -1,11 +1,11 @@
 #!/bin/bash
 # land-safely — take first-pass agent code → clean reviewed PR, the "no mistakes"
-# pattern. Does the deterministic git/safety steps itself and PRINTS the
-# agent-driven checkpoints (review + e2e evidence) for Claude / you to perform — it
-# does NOT fake LLM review in shell.
+# pattern. Does the git/safety steps itself, has a DIFFERENT agent review the diff
+# (agent-review), and prints the e2e checkpoint for Claude / you to perform.
 #
 #   land-safely "PR title"          # branch+commit current changes, run gates, open PR
 #   land-safely --dry-run "title"
+#   land-safely --no-review "title" # skip the reviewer; the PR then waits for a human
 #
 # Pipeline:
 #   1. branch (off current, if on main)         [auto]
@@ -13,16 +13,17 @@
 #   3. rebase onto latest origin/main           [auto, stops on conflict]
 #   4. gitleaks scan of the branch diff         [auto, gate]
 #   5. tests / lint if defined                  [auto, gate]
-#   6. >>> ADVERSARIAL REVIEW                    [hand-off: /review or /code-review]
+#   6. review by a second agent                 [auto, gate; no verdict = no auto-merge]
 #   7. >>> E2E + EVIDENCE                        [hand-off: /verify, capture screenshot/log]
 #   8. push + open PR via gh                     [auto]
 set -uo pipefail
 
-usage(){ echo "usage: land-safely [--dry-run] [-m \"commit subject\"] \"PR title\""; exit 1; }
-dry=""; title=""; subject_arg=""
+usage(){ echo "usage: land-safely [--dry-run] [--no-review] [-m \"commit subject\"] \"PR title\""; exit 1; }
+dry=""; title=""; subject_arg=""; no_review=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run)    dry=1; shift ;;
+    --no-review)  no_review=1; shift ;;
     -m|--subject) [ $# -ge 2 ] || usage; subject_arg="$2"; shift 2 ;;
     *)            title="$1"; shift ;;
   esac
@@ -122,19 +123,25 @@ elif [ -f pyproject.toml ] || ls *_test.py test_*.py >/dev/null 2>&1; then
   ! command -v pytest >/dev/null || gate pytest -q
 fi
 
-# 6 & 7. agent-driven hand-offs (cannot be faked in shell)
+# 6. a different agent reviews the diff (gate). A block stops before push. No verdict
+#    never counts as a pass: the PR still opens, but step 9 leaves it for a human.
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+reviewed=""
+if [ -n "$dry" ]; then echo "  \$ agent-review origin/$default"
+elif [ -n "$no_review" ]; then echo "  (review skipped: --no-review)"
+else
+  echo "  reviewing with a second agent…"
+  "$SELF_DIR/agent-review" "origin/$default"
+  case $? in
+    0) reviewed=1 ;;
+    1) echo "🛑 the reviewer blocked this — fix the findings above, then re-run. Nothing was pushed."; exit 1 ;;
+  esac
+fi
+
+# 7. agent-driven hand-off (cannot be faked in shell)
 cat <<'HANDOFF'
 
-  ── HAND-OFF: do these before the PR is trustworthy ──
-  6. ADVERSARIAL REVIEW (fresh context):  /review   (or  /code-review high)
-       fix obvious issues; escalate ambiguous/product calls to the human.
-       Check the classes agent code repeats (STANDARD §10):
-         · an error caught and dropped (silent send / silent "success")
-         · fail-open on missing config (unset secret ⇒ endpoint unguarded)
-         · time math in server-local time, not a named zone
-         · untrusted input rendered unescaped into HTML / email
-         · a client-supplied amount or ID trusted server-side
-         · a race "prevented" in app code where only a DB constraint holds
+  ── HAND-OFF: do this before the PR is trustworthy ──
   7. E2E + EVIDENCE:  /verify  → run the app the way a user would; capture a
        screenshot / log / short clip proving the change works as intended.
        Put that evidence in the PR body.
@@ -147,19 +154,22 @@ if command -v gh >/dev/null 2>&1; then
   run gh pr create --fill --base "$default" --head "$branch_now"
 fi
 
-# 9. risk-gated auto-merge: routine (precedent) → merge; novel → leave for human.
+# 9. risk-gated auto-merge: routine (precedent) AND reviewed → merge; else → human.
 if [ -n "$dry" ]; then
   echo "  \$ pr-risk classify  → (routine ⇒ auto-merge | novel ⇒ leave for human)"
   echo "── land-safely (dry-run) done. ──"; exit 0
 fi
-SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 # Count held PRs you merged on GitHub since last time, so the verdict reflects them.
 "$SELF_DIR/pr-risk" sync >/dev/null 2>&1
 risk_report="$("$SELF_DIR/pr-risk" classify "origin/$default" 2>/dev/null)"
 verdict="$(echo "$risk_report" | tail -1)"
 echo ""
 echo "$risk_report" | sed 's/^/  /'
-if [ "$verdict" = "routine" ]; then
+if [ "$verdict" = "routine" ] && [ -z "$reviewed" ]; then
+  gh label create needs-human --color FBCA04 --description "novel change; needs human review" >/dev/null 2>&1
+  gh pr edit "$branch_now" --add-label "needs-human" >/dev/null 2>&1
+  echo "  ★ NOT REVIEWED → left open for you, labeled needs-human."
+elif [ "$verdict" = "routine" ]; then
   echo "  → ROUTINE: auto-merging (squash)…"
   if gh pr merge "$branch_now" --squash --delete-branch 2>/dev/null; then
     "$SELF_DIR/pr-risk" learn "origin/$default" >/dev/null 2>&1   # reinforce the pattern

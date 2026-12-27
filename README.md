@@ -202,6 +202,7 @@ bin/                               reusable agent-workflow scripts (bash, no dep
   pr-risk / pr-approve             classify a change routine vs novel; gate merges;
                                    sync GitHub-side approvals; list stale held PRs
   land-safely                      first-pass agent code to a clean reviewed PR
+  agent-review                     a second agent reads the diff: PASS, BLOCK, or no verdict
   gh-check                         are git and gh logged in as this repo's owner? (`--fix` switches)
   friction                         log what agents worked around; list repeats, close when fixed
   crew / wt                        run parallel agent tasks; manage git worktrees

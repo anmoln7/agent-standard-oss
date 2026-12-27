@@ -3,6 +3,20 @@
 All notable changes to agent-standard are documented here. Versions follow
 `MAJOR.MINOR.PATCH`.
 
+## [Unreleased]
+
+### Added
+
+- **`agent-review`:** a second, read-only agent reads the branch diff and answers PASS or
+  BLOCK. A missing or unclear answer is "not reviewed", never a pass.
+
+### Changed
+
+- **`land-safely` runs `agent-review` itself** instead of printing a reminder. A block stops
+  before anything is pushed. Without a pass, a routine change no longer merges on its own:
+  the PR opens labeled `needs-human`. `--no-review` skips the reviewer, with the same result.
+- **`crew` tells its agents to fix what the reviewer blocked,** at most twice.
+
 ## [0.11.0] - 2026-12-24
 
 A full audit of the scripts, plus a slimmer `STANDARD.md`. Before you upgrade:

@@ -77,7 +77,9 @@ When the change is complete and tested, run:
   land-safely -m "$obj_subject" "$obj_subject"
 The -m value is the commit subject; keep it short and do not paste the full
 instructions into it. That opens a PR (auto-merges if routine, or leaves it for
-human review if novel).
+human review if novel). It first has a second agent review your diff. If that reviewer
+blocks it, fix what it found and run the same command again, at most twice; still
+blocked, stop and say what is left.
 Do not push directly; do not edit unrelated files.
 
 If the environment trips you up (a missing tool, a broken hook, a stale doc), log it

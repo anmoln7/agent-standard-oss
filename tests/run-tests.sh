@@ -163,6 +163,41 @@ if kill "$pid" 2>/dev/null; then no "-m without a value hangs"
 elif wait "$pid"; then no "-m without a value was accepted"
 else ok "-m without a value is refused"; fi
 
+# ── land-safely + agent-review: a second agent must pass it before it leaves ──
+# Fake claude: records what it was asked and prints whatever $REVIEW says. Fake gh:
+# records the calls, so a merge shows up as "pr merge".
+mkdir -p "$TMP/revshim"
+printf '#!/bin/sh\ncat > "%s/review-ask"\nprintf "%%b\\n" "$REVIEW"\n' "$TMP" > "$TMP/revshim/claude"
+printf '#!/bin/sh\necho "$*" >> "%s/gh-calls"\n' "$TMP" > "$TMP/revshim/gh"
+chmod +x "$TMP/revshim/claude" "$TMP/revshim/gh"
+review_case(){ # review_case <name> <what the reviewer says> [land-safely flag]
+  make_repo "$TMP/$1-origin"
+  cd "$TMP" && git clone -q "$TMP/$1-origin" "$1" && cd "$1" || exit 1
+  : > "$TMP/gh-calls"; echo "second line" >> README.md
+  # the same edit approved twice, so pr-risk alone would auto-merge it
+  git switch -qc teach && git commit -qam teach
+  "$BIN/pr-risk" learn main >/dev/null; "$BIN/pr-risk" learn main >/dev/null
+  git switch -q main && git merge -q --squash teach >/dev/null 2>&1 && git reset -q
+  REVIEW="$2" PATH="$TMP/revshim:$PATH" "$BIN/land-safely" ${3:+"$3"} "change $1" > "$TMP/$1.out" 2>&1
+}
+pushed(){ git -C "$TMP/$1-origin" show-ref -q --heads "refs/heads/land/change-$1"; }
+
+review_case blocked "README.md:2 is wrong\nVERDICT: BLOCK" && no "a blocked change exited 0" \
+                                                          || ok "a blocked change stops the run"
+pushed blocked && no "a blocked change reached the remote" || ok "and is never pushed"
+grep -q "second line" "$TMP/review-ask" && grep -q "change blocked" "$TMP/review-ask" \
+  && ok "the reviewer gets the goal and the diff" || no "the reviewer was not shown the change"
+
+review_case passed "fine\n**VERDICT: PASS**"
+pushed passed && grep -q "^pr merge" "$TMP/gh-calls" && ok "a passed routine change merges" \
+                                                     || no "a passed change did not merge: $(tail -3 "$TMP/passed.out")"
+for c in "silent::" "vague:Looks good, VERDICT: PASS I think:" "skipped:VERDICT: PASS:--no-review"; do
+  n="${c%%:*}"; flag="${c##*:}"; said="${c#*:}"; said="${said%:*}"
+  review_case "$n" "$said" ${flag:+"$flag"}
+  pushed "$n" && ! grep -q "^pr merge" "$TMP/gh-calls" && grep -q "needs-human" "$TMP/gh-calls" \
+    && ok "no verdict ($n) opens the PR and waits for a human" || no "$n: $(tail -3 "$TMP/$n.out")"
+done
+
 if command -v npm >/dev/null 2>&1; then
   make_repo "$TMP/gaterepo-origin"
   cd "$TMP" && git clone -q "$TMP/gaterepo-origin" gaterepo && cd gaterepo || exit 1
