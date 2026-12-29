@@ -23,6 +23,8 @@ One **round** is steps 1 to 4. Any fix ends the round and starts the next at ste
    none, find the project's real test and lint commands and say which you used. Fix the
    cause of a failure; never weaken, skip, or delete a check to make it pass. If a
    failure has nothing to do with the change, confirm that, leave it, and report it.
+   Then run `"${CLAUDE_PLUGIN_ROOT}/bin/fake-green" <base>`, with the commit the change
+   starts from. Undo each finding, or put it in the report with the reason it is right.
 2. **Independent review.** Give the diff, the original request, and the live-effects
    rule to a reviewer that did not write the change: a fresh-context subagent, the
    host's review command, or another vendor's CLI if the user already uses one for this

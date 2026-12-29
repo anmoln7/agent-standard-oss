@@ -168,6 +168,10 @@ been run and passed on this change, and its output is quoted. An agent's report
 that the tests pass is a claim about tests; it is not the tests. If the gate wasn't
 run, the honest status is "written, unverified."
 
+**Never pipe the gate into `tail` or `head`.** A pipeline reports the exit code of its
+last command, so `npm test | tail` succeeds when the tests fail, and the cut can drop the
+failure itself. Write the output to a file, check the exit code, and quote from the file.
+
 **Order the gate in layers. A failure at layer N stops the run**; it doesn't get
 noted and skipped.
 
@@ -435,6 +439,12 @@ agent, a lint pass) writes a marker file *on pass*, and a `PreToolUse` hook **bl
   escape hatch gets ripped out instead of bypassed.
 
 `templates/hooks/scripts/review-gate.sh` is a copy-in implementation.
+
+**A local hook is a shortcut, not the gate.** It saves a slow round trip, but an agent can
+skip it, and some do. Run the same check in CI and make it required. Then check that
+"required" holds: on GitHub, a job skipped by its own `if:` reports success, and one
+skipped because a job it needs failed may not block the merge. An agent never sets a
+commit status itself.
 
 ### Ratchet debt down; don't gate on an absolute
 
@@ -902,6 +912,20 @@ writing, when a human takes over.
   tuning instructions, skills, or tools against a set of checks, keep some cases out of
   the tuning and score them only at the end. If the tuned cases improve and those don't,
   you fitted the test, not the problem.
+- **Green has to mean fixed.** Given a red check, an agent often makes it pass instead of
+  making it right: a retry, a longer timeout, a fixed wait, a skip, a loosened assertion,
+  `|| true`. Fix the cause. If one of these is the honest answer, a human approves it.
+  `fake-green` finds the mechanical ones in a diff, and `land-safely` holds them for you; a
+  loosened assertion needs a reviewer. A faster suite counts only if the same tests ran, so
+  compare them by name, not by total.
+- **A flaky test is a bug that shows up some of the time.** Reproduce it before changing
+  anything: repeat that one test, under load and in random order, and write down how often
+  it fails. No reproduction, no fix; report what you tried. Afterwards, run it about three
+  times as many times as it took to fail once: a test that failed 1 run in 20 needs 60
+  clean runs, because 20 clean runs happen by luck a third of the time.
+- **Two CI attempts per task, then stop.** Pushing again to see what happens spends money
+  and hides that the agent is guessing. After the second red run, report what failed and
+  what was tried. Two is a starting point; change it in `AGENTS.md`.
 - **Start review from the failure classes agents keep repeating.** Before any
   repo-specific history exists, these recur across agent-written code often
   enough to check on every review: an error caught and dropped (the email that
@@ -984,6 +1008,7 @@ section on the right instead.
 | "The tree was dirty, so I stashed it first to get a clean start." | `git stash` takes a peer's and the human's work too. Work additively or escalate (§9). |
 | "These files aren't mine, so I tidied them up." | Unrecognized is not stray. Leave them and keep going (§9). |
 | "Tests are slow and this change is obviously safe." | "Obviously safe" is a self-grade, and the author is not the judge. Run the gate (§10). |
+| "It's just flaky, I'll add a retry." | The retry keeps the bug and hides it. Reproduce it, then fix the cause (§10). |
 | "The output looks right, so it's done." | Looks-right is how slop ships. Verify against the contract (§10). |
 | "The query ran clean, so the numbers are right." | Clean execution doesn't prove it covered the right rows. State the population and reconcile it (§10). |
 | "We're still learning the tool, so a rough result is expected here." | Then it wasn't production work. A real deliverable clears the same gates (§10). |

@@ -88,7 +88,7 @@ opting into:
 | Layer | What it does | Trust level |
 | --- | --- | --- |
 | **Instruction drift control** | `AGENTS.md` + `CLAUDE.md` include, `docs/solutions/` fix log, `## Keep in sync` blocks | Docs-only — no code runs, nothing is installed |
-| **Read-only checks** | `adopt --check`, `repo-audit`, the `standard-compliance` CI action | Read-only — scans and reports, changes nothing |
+| **Read-only checks** | `adopt --check`, `repo-audit`, `fake-green`, the `standard-compliance` CI action | Read-only — scans and reports, changes nothing |
 | **Private log** | `friction` | Writes one file under `~/.config/agent-standard/`, never your repo |
 | **Local hooks** | `templates/hooks/` (SessionStart self-healing) and `templates/git/hooks/pre-commit` (secret scan) | Local automation — runs on your machine, you review the template before copying it in |
 | **Write-capable automation** | `adopt` (interactive/`--yes`), `land-safely`, `pr-approve`, `crew` | Write-capable — commits, pushes, or drives multi-agent work |
@@ -203,6 +203,7 @@ bin/                               reusable agent-workflow scripts (bash, no dep
                                    sync GitHub-side approvals; list stale held PRs
   land-safely                      first-pass agent code to a clean reviewed PR
   agent-review                     a second agent reads the diff: PASS, BLOCK, or no verdict
+  fake-green                       did the diff fix the failure, or hide it (skip, retry, `|| true`)?
   gh-check                         are git and gh logged in as this repo's owner? (`--fix` switches)
   friction                         log what agents worked around; list repeats, close when fixed
   crew / wt                        run parallel agent tasks; manage git worktrees

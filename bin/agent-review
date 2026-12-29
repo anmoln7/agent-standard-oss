@@ -39,7 +39,7 @@ this wrong result. Look first where agent code repeats itself:
 - time math in server-local time
 - untrusted input reaching HTML, SQL, a shell, or an email unescaped
 - an amount or ID trusted because the client sent it
-- a check that cannot fail, or a test edited to pass
+- a check that cannot fail, or a test edited, skipped, retried, or loosened to pass
 - a change the stated goal did not ask for
 Style, naming, and "could be nicer" are never a reason to block.
 

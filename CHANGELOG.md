@@ -9,12 +9,22 @@ All notable changes to agent-standard are documented here. Versions follow
 
 - **`agent-review`:** a second, read-only agent reads the branch diff and answers PASS or
   BLOCK. A missing or unclear answer is "not reviewed", never a pass.
+- **`fake-green`:** reads a diff and reports changes that make a check pass without fixing
+  anything: a skipped, retried, or missing test, a fixed wait, a raised timeout, a
+  swallowed exit code, a skipped git hook. It cannot see a loosened assertion.
+- **§10: green has to mean fixed,** how to prove a flaky test is fixed, and two CI attempts
+  per task.
+- **§1 and §2: two ways a gate passes by accident.** Piping it into `tail` loses its exit
+  code, and a skipped GitHub job does not block a merge.
 
 ### Changed
 
 - **`land-safely` runs `agent-review` itself** instead of printing a reminder. A block stops
   before anything is pushed. Without a pass, a routine change no longer merges on its own:
   the PR opens labeled `needs-human`. `--no-review` skips the reviewer, with the same result.
+- **`land-safely` holds a change that may hide a failure.** It opens the PR, comments with
+  the lines `fake-green` found, and leaves the merge to you.
+- **`/agent-standard:verify` runs `fake-green`** and has to undo or justify each finding.
 - **`crew` tells its agents to fix what the reviewer blocked,** at most twice.
 
 ## [0.11.0] - 2026-12-24

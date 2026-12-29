@@ -1,0 +1,99 @@
+#!/bin/bash
+# fake-green — did this change fix the failure, or hide it? Reads the diff against the
+# base branch and reports added lines that make a check pass without fixing anything: a
+# skip, a retry, a fixed wait, a raised timeout, a swallowed exit code, a missing test.
+#
+#   fake-green [base]     # default base: origin/<default branch>
+#
+# Exit: 0 = none found · 1 = findings printed · 2 = NO ANSWER (cannot compare). Treat 2
+# as "not checked", never as a pass. Changes nothing.
+#
+# A finding is a question for a person, not proof: some skips are right. It reads commits
+# and uncommitted edits, and new files git does not track yet. It cannot see a loosened
+# assertion or a changed expected value; a reviewer has to (agent-review).
+set -uo pipefail
+none(){ echo "fake-green: $1, nothing checked" >&2; exit 2; }
+
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || none "not a git repo"
+cd "$root" || none "cannot enter $root"
+base="${1:-}"
+if [ -z "$base" ]; then
+  head_ref="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)"
+  base="${head_ref:-origin/main}"
+fi
+from="$(git merge-base "$base" HEAD 2>/dev/null)" || none "cannot compare with '$base'"
+
+d(){ git -c core.quotePath=off diff --no-color --no-ext-diff --no-textconv \
+       --src-prefix=a/ --dst-prefix=b/ --unified=0 "$@"; }
+tmp="$(mktemp)" || none "no temp file"
+trap 'rm -f "$tmp"' EXIT
+d -M "$from" > "$tmp" || none "cannot read the diff"
+# untracked files: --no-index exits 1 when files differ, which here is always
+git ls-files -z --others --exclude-standard | while IFS= read -r -d '' f; do
+  d --no-index -- /dev/null "$f"
+done >> "$tmp"
+
+out="$(awk '
+function flag(what, code) {
+  sub(/^[ \t]+/, "", code)
+  printf "  %s:%d  %s: %s\n", path, line, what, substr(code, 1, 100)
+}
+# the first number after the word "timeout", or 0
+function limit(s) {
+  if (!match(s, /[Tt][Ii][Mm][Ee]_?-?[Oo][Uu][Tt]/)) return 0
+  s = substr(s, RSTART + RLENGTH); gsub(/_/, "", s)
+  return match(s, /[0-9]+/) ? substr(s, RSTART, RLENGTH) + 0 : 0
+}
+function declares(s) {
+  return s ~ /^[ \t]*(async )?def test/ || s ~ /^func Test/ || s ~ /^[ \t]*(#\[(tokio::)?test\]|@Test)/ \
+      || s ~ /^[ \t]*(it|test)(\.each)?[ (]+["\047`]/
+}
+function kind(p) {
+  prose  = p ~ /\.(md|mdx|txt|rst|adoc|csv|svg|lock|jsonl)$/
+  test   = p ~ /(^|\/)(tests?|specs?|__tests__|e2e|cypress)\// || p ~ /(^|\/)(test_[^\/]*|conftest\.py)$/ \
+        || p ~ /(_test|\.test|\.spec|_spec|Tests?)\.[A-Za-z]+$/
+  config = p ~ /\.ya?ml$/ || p ~ /(^|\/)(package\.json|Makefile|Jenkinsfile|justfile|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml)$/ \
+        || p ~ /(playwright|jest|vitest|cypress|karma)\.config\.[a-z]+$/
+}
+/^diff --git / { header = 1; next }
+header && /^--- a\//     { path = substr($0, 7); sub(/\t$/, "", path); kind(path); next }
+header && /^--- /        { next }
+header && /^\+\+\+ b\//  { path = substr($0, 7); sub(/\t$/, "", path); kind(path); next }
+header && /^\+\+\+ /     { next }
+/^@@ / { header = 0; split($3, at, ","); line = at[1] + 0; was = 0; next }
+header || prose { next }
+/^-/ {
+  s = substr($0, 2)
+  if (limit(s) > was) was = limit(s)
+  if (test && declares(s)) gone++
+  next
+}
+/^\+/ {
+  s = substr($0, 2)
+  if (test && declares(s)) gone--
+  if (s !~ /^[ \t]*(\/\/|\*|#([^\[]|$))/) {
+    if (s ~ /continue-on-error:[ ]*true|allow_failure:[ ]*true/) flag("failed step ignored", s)
+    else if (s ~ /(^|[^A-Za-z0-9_-])(npm|pnpm|yarn|bun|npx|pytest|jest|vitest|playwright|cypress|tsc|eslint|ruff|mypy|pyright|cargo|go|make|gradle|gradlew|mvn|rspec|phpunit|dotnet|shellcheck|tox|unittest|[a-z-]*tests?\.sh)[ ].*(\|\||;)[ ]*(true|:|exit 0)[ ]*(["\047;)]|$)/)
+      flag("exit code swallowed", s)
+    else if (s ~ /git[ ].*(commit|push).*--no-verify|HUSKY=0/) flag("git hook skipped", s)
+    else if ((test || config) && s ~ /(it|test|describe|context|suite)\.(skip|only|fixme)|(^|[^A-Za-z_.])(xit|xtest|xdescribe)\(|pytest\.(mark\.)?(skip|xfail)|unittest\.(skip|expectedFailure)|(^|[^A-Za-z])t\.Skip|#\[ignore|@(Disabled|Ignore)([^A-Za-z]|$)/)
+      flag("test skipped", s)
+    else if ((test || config) && s ~ /retryTimes\(|--reruns|--retr(y|ies)|mark\.flaky|\/retry@/) flag("failure retried", s)
+    else if (config && s ~ /(^|[^A-Za-z_-])(retry|retries)["\047]?[ ]*[:=]/ && s !~ /(retry|retries)["\047]?[ ]*[:=][ ]*(0|false)([^0-9.]|$)/)
+      flag("failure retried", s)
+    else if (test && s ~ /(^|[^A-Za-z0-9_])(sleep|waitForTimeout)[ (]/) flag("fixed wait", s)
+    else if ((test || config) && was && limit(s) > was) flag("timeout raised, " was " to " limit(s), s)
+  }
+  line++
+}
+END { if (gone > 0) printf "  %d fewer test%s than before\n", gone, (gone == 1 ? "" : "s") }
+' "$tmp")" || none "cannot read the diff"
+
+deleted="$(git -c core.quotePath=off diff --name-only --diff-filter=D -M "$from" \
+  | grep -E '(^|/)(tests?|specs?|__tests__|e2e|cypress)/|(^|/)test_[^/]*$|(_test|\.test|\.spec|_spec|Tests?)\.[A-Za-z]+$' \
+  | sed 's/^/  /; s/$/  test file deleted/')"
+
+if [ -z "$out$deleted" ]; then echo "  ✓ no hidden failures found in the diff"; exit 0; fi
+echo "  ★ may hide a failure instead of fixing it:"
+printf '%s\n%s\n' "$out" "$deleted" | grep .
+exit 1

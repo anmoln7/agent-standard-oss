@@ -148,6 +148,53 @@ w1="$("$BIN/wt" new)"; w2="$("$BIN/wt" new)"; echo work > "$w1/unsaved"
 "$BIN/wt" clean --force >/dev/null 2>&1
 [ ! -d "$w1" ] && ok "wt clean --force removes it" || no "wt clean --force left $w1"
 
+# ── fake-green: a diff that reaches green by hiding a failure is reported ────
+echo "fake-green:"
+make_repo "$TMP/fg"
+mkdir -p tests .github/workflows src
+printf 'def test_one():\n    assert 1\n\ndef test_two():\n    assert 2\n' > tests/test_a.py
+printf 'jobs:\n  t:\n    timeout-minutes: 10\n    steps:\n      - run: npm test\n' > .github/workflows/ci.yml
+printf 'it("adds", () => {})\n' > src/a.test.js
+git add -A && git commit -qm base
+fg_case(){ # fg_case <want rc> <name> <file> <line to append>
+  printf '%b\n' "$4" >> "$3"
+  out="$("$BIN/fake-green" main 2>&1)"; rc=$?
+  [ "$rc" = "$1" ] && ok "$2" || no "$2: exit $rc, wanted $1: $out"
+  git reset -q --hard && git clean -qfd
+}
+fg_case 1 "a skipped test"             tests/test_a.py          '@pytest.mark.skip\ndef test_three(): pass'
+fg_case 1 "a .only that drops the rest" src/a.test.js           'it.only("x", () => {})'
+fg_case 1 "a retried test"             tests/test_a.py          '@pytest.mark.flaky(reruns=3)\ndef test_three(): pass'
+fg_case 1 "a retry flag in CI"         .github/workflows/ci.yml '      - run: npx playwright test --retries=2'
+fg_case 1 "a fixed wait in a test"     tests/test_a.py          '    time.sleep(5)'
+fg_case 1 "an ignored CI step"         .github/workflows/ci.yml '        continue-on-error: true'
+fg_case 1 "a swallowed exit code"      .github/workflows/ci.yml '      - run: npm run lint || true'
+fg_case 1 "a skipped git hook"         src/deploy.sh            'git push --no-verify'
+# the untouched repo, and honest changes that look a little like the above
+fg_case 0 "a new test is fine"         tests/test_a.py          'def test_three():\n    assert 3'
+fg_case 0 "a retry in product code is fine" src/client.py       'retries = 3\ntime.sleep(1)'
+fg_case 0 "|| true on a non-check is fine"  src/deploy.sh       'rm old.log || true'
+fg_case 0 "prose and comments are fine" README.md               'never write npm test || true'
+fg_case 0 "a commented line is fine"   .github/workflows/ci.yml '      # continue-on-error: true'
+fg_case 0 "a retry count of zero is fine" playwright.config.ts  'export default { retries: 0 }'
+
+sed 's/timeout-minutes: 10/timeout-minutes: 60/' .github/workflows/ci.yml > x && mv x .github/workflows/ci.yml
+"$BIN/fake-green" main | grep -q "ci.yml:3 .*10 to 60" && ok "a raised timeout, with its line" || no "a raised timeout was missed"
+sed 's/timeout-minutes: 60/timeout-minutes: 5/' .github/workflows/ci.yml > x && mv x .github/workflows/ci.yml
+"$BIN/fake-green" main >/dev/null && ok "a lowered timeout is fine" || no "a lowered timeout was flagged"
+git reset -q --hard
+sed '4,5d' tests/test_a.py > x && mv x tests/test_a.py
+"$BIN/fake-green" main | grep -q "1 fewer" && ok "a test that disappeared" || no "a missing test was missed"
+tail -n 2 <(git show HEAD:tests/test_a.py) > tests/test_b.py
+"$BIN/fake-green" main >/dev/null && ok "a test moved to a new file is fine" || no "a moved test was flagged"
+git reset -q --hard; git clean -qfd
+git rm -q src/a.test.js; "$BIN/fake-green" main | grep -q "src/a.test.js.*deleted" && ok "a deleted test file" || no "a deleted test file was missed"
+git reset -q --hard
+"$BIN/fake-green" no-such-base >/dev/null 2>&1; [ $? = 2 ] && ok "an unreadable base is no answer, not a pass" || no "a bad base was accepted"
+git switch -qc committed; echo '@pytest.mark.skip' >> tests/test_a.py; git commit -qam x
+"$BIN/fake-green" main >/dev/null; [ $? = 1 ] && ok "committed changes are read too" || no "a committed skip was missed"
+(cd tests && "$BIN/fake-green" main >/dev/null); [ $? = 1 ] && ok "works from a subfolder" || no "missed from a subfolder"
+
 # ── land-safely: failing tests must gate (abort before push) ─────────────────
 echo "land-safely:"
 make_repo "$TMP/takenorigin"
@@ -174,8 +221,9 @@ review_case(){ # review_case <name> <what the reviewer says> [land-safely flag]
   make_repo "$TMP/$1-origin"
   cd "$TMP" && git clone -q "$TMP/$1-origin" "$1" && cd "$1" || exit 1
   : > "$TMP/gh-calls"; echo "second line" >> README.md
+  [ -z "${teach_extra:-}" ] || echo "$teach_extra" > check.sh
   # the same edit approved twice, so pr-risk alone would auto-merge it
-  git switch -qc teach && git commit -qam teach
+  git switch -qc teach && git add -A && git commit -qm teach
   "$BIN/pr-risk" learn main >/dev/null; "$BIN/pr-risk" learn main >/dev/null
   git switch -q main && git merge -q --squash teach >/dev/null 2>&1 && git reset -q
   REVIEW="$2" PATH="$TMP/revshim:$PATH" "$BIN/land-safely" ${3:+"$3"} "change $1" > "$TMP/$1.out" 2>&1
@@ -197,6 +245,14 @@ for c in "silent::" "vague:Looks good, VERDICT: PASS I think:" "skipped:VERDICT:
   pushed "$n" && ! grep -q "^pr merge" "$TMP/gh-calls" && grep -q "needs-human" "$TMP/gh-calls" \
     && ok "no verdict ($n) opens the PR and waits for a human" || no "$n: $(tail -3 "$TMP/$n.out")"
 done
+
+# the same routine, reviewed change, except that it also hides a failure
+teach_extra='npm test || true'
+review_case hidden "VERDICT: PASS"
+pushed hidden && ! grep -q "^pr merge" "$TMP/gh-calls" && grep -q "needs-human" "$TMP/gh-calls" \
+  && ok "a change that hides a failure waits for a human, even when reviewed" || no "hidden: $(tail -3 "$TMP/hidden.out")"
+grep -q "npm test || true" "$TMP/gh-calls" && ok "and the PR says what was found" || no "the PR does not name the finding"
+teach_extra=""
 
 if command -v npm >/dev/null 2>&1; then
   make_repo "$TMP/gaterepo-origin"
