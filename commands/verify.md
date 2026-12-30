@@ -34,7 +34,8 @@ One **round** is steps 1 to 4. Any fix ends the round and starts the next at ste
    not count.
 3. **Decide.** Confirm each finding against the code. Fix the real ones and give a
    one-line reason for each one you reject.
-4. **Use it.** Use the change the way a user would. A bug found here is a finding: fix
+4. **Use it.** Use the change the way a user would, following the repo's own steps for
+   running it (a verify skill, a script, `AGENTS.md`) if it has them. A bug found here is a finding: fix
    it. For a visible change, capture a screenshot, and one of the old version if you can
    get it without touching the working tree (the live site, or a copy of the old commit
    in a temp folder).

@@ -182,6 +182,8 @@ noted and skipped.
 3. **System** — the thing starts and does its job end to end: the binary runs, the
    server answers, the script produces the file. For a change a person *sees* (a
    page, a document, a rendered image), the evidence is a screenshot of the result.
+   The agent needs the means to do this: a browser, a simulator, a container that starts
+   the service. Write the steps down once, as a script or a skill in the repo.
 
 Layer 1 is the one agents over-trust: a clean typecheck feels like proof and proves
 little. Say in `AGENTS.md` which layers a change requires. A comment fix may need
@@ -224,6 +226,27 @@ Instruction content comes in four layers, each building on the one below:
 A minimal `AGENTS.md` covers Syntax and Service. System often lives in a shared
 org-level file the repo points to, and Strategy is frequently *private* config, but
 each layer should exist in writing somewhere an agent can read.
+
+When an agent makes a poor call, ask first what it would have needed to see. The answer
+is usually a missing document or a tool it can't reach (the logs, the tracker), not a
+stricter rule.
+
+### Write down the principles behind the product
+
+Without your principles, an agent falls back on its own idea of how a product should
+work. Where a repo has real choices to protect, keep each kind in one short file and give
+it one line in `AGENTS.md` saying when to read it:
+
+- **`docs/PRODUCT.md`** — who it is for, what it refuses to do, and what wins when two
+  goals conflict.
+- **`docs/DESIGN.md`** — how it should look, read, and behave.
+- **`docs/THREAT-MODEL.md`** — what you protect, from whom, and which risks you accept.
+  Without it, an agent guards against everything or misses the one thing that matters.
+  Don't name it `SECURITY.md`: GitHub shows that file as your vulnerability-reporting
+  policy. In a public repo, leave out weaknesses you haven't fixed.
+
+Write principles that settle an argument. "Simple and secure" settles none; "we never
+store card numbers, even if checkout takes an extra step" does.
 
 ### Every line earns its place
 
@@ -705,6 +728,11 @@ are the state, context is scarce, and the user is not a polling target.
   command that must pass, loops plan → act → test until it does, and returns a
   converged result with that command's output, never a draft. Name the check; a
   bare "double-check your work" adds turns without adding evidence.
+- **Hand over the outcome, not the steps.** State the result you want, what must not
+  change, and how to tell it worked, with a number where there is one ("the page loads in
+  under 500 ms"). Then let the agent choose the route. A step list limits a capable model
+  to what you already thought of. Spell out steps only where the order matters: a
+  migration, a release, anything hard to undo.
 - **Reviews gate; absence is not approval.** Review risky work before it lands —
   and an *adversarial* pass that challenges the design (assumptions, tradeoffs,
   failure modes), not just the code, is worth as much as a plain one. A missing or
@@ -773,6 +801,10 @@ are the state, context is scarce, and the user is not a polling target.
   never because the model says it's finished. End the shift with the full ship gate
   run once more over all the loop touched, so the human returns to a verified tree,
   not merely a quiet one.
+- **Put upkeep on a schedule.** Dead code, flaky tests, slow CI, and stale docs never
+  become urgent, so nobody asks for the fix. Give each its own recurring job, inside the
+  bounds above, with one small reviewable change per run and no output when there is
+  nothing to do. Stop a job whose changes you keep rejecting.
 - **An uncalibrated checker is worse than none.** A verifier that is itself a model
   buys false confidence until it is measured. Assemble a labeled set (50–100 cases
   is enough) that **includes the failures**, run the checker against it, measure
@@ -834,6 +866,10 @@ writing, when a human takes over.
 - **Least-privilege tools.** A delegated task gets the narrowest tool allowlist
   that can complete it — a docs task doesn't need shell access; a review task is
   read-only. Scope the allowlist per dispatch, not per agent.
+- **A prompt nobody reads is not a guard.** After the fiftieth "allow this command?" a
+  person approves without looking. Let an allowlist, a sandbox, or a separate model that
+  judges each command handle the routine ones, and keep the human for the gated actions
+  below, where the question is rare enough to be read.
 - **Snapshot before mutating data.** Before an agent changes live or shared data,
   take a backup and confirm it can be restored. Grant write access for that task
   only, and revoke it when the task ends. Code has `git revert`; a bad `UPDATE`
@@ -963,7 +999,8 @@ writing, when a human takes over.
   provider allows. Before switching, run the full set of checks on the new model,
   including every past failure you turned into a test, with prompts and tools
   unchanged. Compare results case by case: what improved, what regressed. Then
-  revisit the rules and workarounds written for the old model (§1).
+  revisit the rules and workarounds written for the old model (§1), and retry a task the
+  old one failed: what you hand over should grow with what the model can do.
 - **Temporary decisions carry an end date.** An accepted risk records its reason,
   its owner, and an expiry date, and reopens early if the system becomes reachable
   from somewhere new. A workaround for a model or tool limitation records what

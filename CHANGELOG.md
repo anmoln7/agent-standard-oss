@@ -14,6 +14,11 @@ All notable changes to agent-standard are documented here. Versions follow
   swallowed exit code, a skipped git hook. It cannot see a loosened assertion.
 - **§10: green has to mean fixed,** how to prove a flaky test is fixed, and two CI attempts
   per task.
+- **§1: write down the principles behind the product** in `docs/PRODUCT.md`,
+  `docs/DESIGN.md`, and `docs/THREAT-MODEL.md`, so an agent doesn't substitute its own.
+- **§9: hand over the outcome, not the steps,** and put upkeep on a schedule.
+- **§10: a prompt nobody reads is not a guard.** Save the human for the rare, risky
+  actions. After a model upgrade, retry a task the old model failed.
 - **§1 and §2: two ways a gate passes by accident.** Piping it into `tail` loses its exit
   code, and a skipped GitHub job does not block a merge.
 
@@ -25,6 +30,7 @@ All notable changes to agent-standard are documented here. Versions follow
 - **`land-safely` holds a change that may hide a failure.** It opens the PR, comments with
   the lines `fake-green` found, and leaves the merge to you.
 - **`/agent-standard:verify` runs `fake-green`** and has to undo or justify each finding.
+  It also follows the repo's own steps for running the app, if there are any.
 - **`crew` tells its agents to fix what the reviewer blocked,** at most twice.
 
 ## [0.11.0] - 2026-12-24
