@@ -3,7 +3,15 @@
 All notable changes to agent-standard are documented here. Versions follow
 `MAJOR.MINOR.PATCH`.
 
-## [Unreleased]
+## [0.12.0] - 2026-12-30
+
+Two checks on agent-written changes before they merge, and new rules for working with more
+capable models. Before you upgrade:
+
+- **`land-safely` merges less on its own.** A routine change now also needs a pass from a
+  second agent and nothing flagged by `fake-green`. Otherwise the PR waits for you.
+- **The review needs the `claude` command and uses your Claude plan or API credit.** Without
+  it, every PR waits for you. `--no-review` skips the review, with the same result.
 
 ### Added
 
