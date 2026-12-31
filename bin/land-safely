@@ -16,6 +16,8 @@
 #   6. fake-green, then review by a second agent [auto, gate; a finding or no verdict = no auto-merge]
 #   7. >>> E2E + EVIDENCE                        [hand-off: /verify, capture screenshot/log]
 #   8. push + open PR via gh                     [auto]
+#   9. merge if routine, else leave for you      [auto; if main moved since step 3, the
+#      change is rebased and tested again first, and only that tested commit can merge]
 set -uo pipefail
 
 usage(){ echo "usage: land-safely [--dry-run] [--no-review] [-m \"commit subject\"] \"PR title\""; exit 1; }
@@ -32,7 +34,7 @@ done
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "not a git repo"; exit 1; }
 run(){ echo "  \$ $*"; [ -n "$dry" ] || "$@"; }
 # gate: like run, but a nonzero exit ABORTS the pipeline (set -e is not on).
-gate(){ run "$@" || { echo "🛑 gate failed: $*  — aborting before push."; exit 1; }; }
+gate(){ run "$@" || { echo "🛑 gate failed: $*"; exit 1; }; }
 
 base="$(git symbolic-ref --short HEAD 2>/dev/null)"
 default="$(git remote show origin 2>/dev/null | sed -n 's/.*HEAD branch: //p')"; default="${default:-main}"
@@ -113,6 +115,7 @@ else echo "  \$ gitleaks scan (branch diff)"; fi
 # 5. typecheck / tests / lint if the repo defines them (gate — a failure aborts
 #    before push). Typecheck first: a compile error in a file no test loads
 #    passes the test suite (§1 static layer).
+checks(){
 if [ -f package.json ]; then
   if grep -q '"typecheck"' package.json; then gate npm run typecheck --silent
   elif [ -f tsconfig.json ] && [ -x node_modules/.bin/tsc ]; then gate node_modules/.bin/tsc --noEmit
@@ -122,6 +125,8 @@ if [ -f package.json ]; then
 elif [ -f pyproject.toml ] || ls *_test.py test_*.py >/dev/null 2>&1; then
   ! command -v pytest >/dev/null || gate pytest -q
 fi
+}
+checks
 
 # 6. a skip, a retry, or a swallowed exit code makes step 5 pass without a fix. Some are
 #    right, so this does not stop the run: step 9 leaves the PR for a human.
@@ -163,7 +168,10 @@ HANDOFF
 
 # 8. push + PR
 branch_now="$target_branch"
-run git push -u origin "$branch_now"
+# A re-run after a rebase has to replace the branch's old commits. The two flags refuse
+# to when the remote holds work this branch has never seen.
+push(){ git push --force-with-lease --force-if-includes "$@"; }
+gate push -u origin "$branch_now"
 if command -v gh >/dev/null 2>&1; then
   run gh pr create --fill --base "$default" --head "$branch_now"
 fi
@@ -179,6 +187,27 @@ risk_report="$("$SELF_DIR/pr-risk" classify "origin/$default" 2>/dev/null)"
 verdict="$(echo "$risk_report" | tail -1)"
 echo ""
 echo "$risk_report" | sed 's/^/  /'
+
+# Other changes can land while this one is tested and reviewed, and two that pass alone can
+# fail together. So test again on top of the current default branch, up to 3 times.
+catch_up(){
+  for _ in 1 2 3; do
+    git fetch -q origin "$default" || { stale="CANNOT FETCH $default"; return 1; }
+    ! git merge-base --is-ancestor "origin/$default" HEAD || return 0
+    echo "  $default moved since the checks ran: rebasing and testing again…"
+    git rebase -q "origin/$default" || {
+      git rebase --abort 2>/dev/null; stale="DOES NOT REBASE ONTO THE CURRENT $default"; return 1; }
+    # a subshell, because a failed gate exits
+    ( checks ) || { stale="PASSES ALONE, FAILS ON THE CURRENT $default"; return 1; }
+    push -q origin "$branch_now" || { stale="PUSH REFUSED AFTER THE REBASE"; return 1; }
+  done
+  stale="$default KEEPS MOVING"; return 1
+}
+stale=""
+if [ "$verdict" = "routine" ] && [ -z "$hold" ] && ! catch_up; then
+  hold="$stale"
+  gh pr comment "$branch_now" --body "🛑 **land-safely: $stale.** Not merged. Fix it on this branch and run land-safely again." >/dev/null 2>&1
+fi
 [ -z "$hidden" ] || gh pr comment "$branch_now" --body "**land-safely: this may hide a failure instead of fixing it.** Is each one right?
 
 \`\`\`
@@ -190,7 +219,10 @@ if [ "$verdict" = "routine" ] && [ -n "$hold" ]; then
   echo "  ★ $hold → left open for you, labeled needs-human."
 elif [ "$verdict" = "routine" ]; then
   echo "  → ROUTINE: auto-merging (squash)…"
-  if gh pr merge "$branch_now" --squash --delete-branch 2>/dev/null; then
+  # gh also exits nonzero when it merged but could not delete the local branch (checked
+  # out in a worktree), so on failure ask GitHub what happened.
+  if gh pr merge "$branch_now" --squash --delete-branch --match-head-commit "$(git rev-parse HEAD)" 2>/dev/null \
+    || [ "$(gh pr view "$branch_now" --json state -q .state 2>/dev/null)" = "MERGED" ]; then
     "$SELF_DIR/pr-risk" learn "origin/$default" >/dev/null 2>&1   # reinforce the pattern
     echo "  ✓ merged + branch deleted."
   else
@@ -208,3 +240,4 @@ Merge it (here or with \`pr-approve\`); once a pattern is approved 2× it auto-m
   echo "    Approve with:  pr-approve $branch_now   (merges + learns the pattern)"
 fi
 echo "── land-safely done. ──"
+[ -z "$stale" ] || exit 1   # not landed, and the builder has something to fix

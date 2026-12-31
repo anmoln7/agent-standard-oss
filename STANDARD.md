@@ -196,6 +196,9 @@ doesn't get skipped. Put slow browser, e2e, and build checks in a separate *depl
 gate, and write down what each gate covers and when it runs. Most repos leave this
 section as a placeholder; make it a real command.
 
+**If speed matters, gate it.** Slower code passes every other test, and users notice weeks
+later. Time the one or two operations they wait for, and fail the gate past a written limit.
+
 ### The environment is part of the harness
 
 If the agent can't reproduce the toolchain, its failures don't reproduce either.
@@ -206,6 +209,9 @@ Commit both:
 - **A pinned runtime version** (`.tool-versions`, `.nvmrc`, `.python-version`, or
   the manifest field). An agent will try to fix a wrong-version error by editing
   your code.
+
+Then run the tests in CI on every operating system you support, not only the one the
+agent works on.
 
 `adopt --check` scores neither, because they are language-specific. Look here first
 when an agent's failures don't reproduce.
@@ -237,8 +243,8 @@ Without your principles, an agent falls back on its own idea of how a product sh
 work. Where a repo has real choices to protect, keep each kind in one short file and give
 it one line in `AGENTS.md` saying when to read it:
 
-- **`docs/PRODUCT.md`** — who it is for, what it refuses to do, and what wins when two
-  goals conflict.
+- **`docs/PRODUCT.md`** — who it is for, what it refuses to do, the current goals in order
+  with a number for each, and what wins when two of them conflict.
 - **`docs/DESIGN.md`** — how it should look, read, and behave.
 - **`docs/THREAT-MODEL.md`** — what you protect, from whom, and which risks you accept.
   Without it, an agent guards against everything or misses the one thing that matters.
@@ -247,6 +253,10 @@ it one line in `AGENTS.md` saying when to read it:
 
 Write principles that settle an argument. "Simple and secure" settles none; "we never
 store card numbers, even if checkout takes an extra step" does.
+
+Have the agent interview you for these files. Drafted from the code, they describe what
+was built, not what you meant. When an agent has to ask you something they should have
+answered, add your answer, so the question is asked once.
 
 ### Every line earns its place
 
@@ -258,7 +268,8 @@ follow irrelevant rules as carefully as relevant ones. Test lines both ways:
   what not to touch. Commands and the ship gate stay, because guessing those
   wrong is expensive.
 - **After adding:** a rule is a hypothesis. Turn it off, rerun a representative
-  task a few times, and compare. If nothing changes, delete it. Don't use this
+  task a few times, and have someone who isn't told which runs had the rule compare
+  the results. If they are no better with it, delete it. Don't use this
   test on rules that guard rare, severe failures (secrets, data loss): a quiet run
   proves nothing there. Move those into a hook or check instead.
 
@@ -408,7 +419,11 @@ as the record of *why*.
 When a pattern is mechanically checkable, promote it past prose into a linter or
 pre-commit hook that **fixes** the problem (`--fix`), or at minimum blocks it. A
 hook can't be skimmed past, and it frees the instruction file for rules that need
-judgment. Likewise, compile a multi-step incantation agents keep re-deriving into a
+judgment. Go through the whole instruction file this way now and then, not just the
+newest entry. **Prove the check before you cut the rule:** break the rule on purpose in a
+scratch copy and watch the check fail.
+
+Likewise, compile a multi-step incantation agents keep re-deriving into a
 small script in the repo's `bin/`, pointed to from `AGENTS.md`.
 
 **The second time you make the same correction, move it somewhere stronger.** From
@@ -495,6 +510,10 @@ an architectural question with one confident design, then list strawmen as
 "rejected." So each alternative names a condition under which it would have *won*
 ("if we needed X, this one"). One with no winning condition was never in the
 running; leave it out.
+
+**Settle a measurable question by measuring.** When the choice turns on speed, size, or
+whether something works at all, build a throwaway version of each option and compare them
+before committing to one. Put the numbers in the record and delete the prototypes.
 
 ---
 
@@ -689,6 +708,21 @@ request" banner. Commit low-risk work directly to main; reserve branches for the
 cases above. If a redundant branch does get created, delete it (remote + local) once its
 content is on main.
 
+### Parallel agents: one way into main
+
+Two changes can each pass alone and break `main` together: one renames a function, the
+other adds a call to the old name. So when several agents work at once, they don't push to
+`main` themselves. Every change goes through one queue that:
+
+1. tests it on top of `main` as it is now, not as it was when the agent started;
+2. merges exactly the commit that was tested;
+3. sends a failure back to the agent that built it, and keeps the rest moving.
+
+GitHub's merge queue does this. Where you can't use it, `land-safely` covers one machine's
+agents: before it merges, it checks whether `main` moved, and if so rebases and tests again.
+It runs the repo's local tests and does not wait for CI, so make the CI checks required.
+If the queue gets slow, test a few changes together, and split the group only when it fails.
+
 ---
 
 ## 7. Deploy-account hygiene (multi-account setups)
@@ -822,7 +856,9 @@ are the state, context is scarce, and the user is not a polling target.
   re-run the calibration set when failure modes shift, refresh review criteria as
   the codebase changes, and spot-check what the verifier passes. Periodically hunt
   *false-confidence tests*: ones that pass without exercising what they claim to
-  (asserting against the mock, an over-broad try/catch, testing the fixture).
+  (asserting against the mock, an over-broad try/catch, testing the fixture). To find
+  them, break the code on purpose in a scratch copy: a test should fail. A mutation
+  testing tool does this across a whole codebase.
 - **Green tests are not comprehension.** A loop can ship passing code that no human
   has read, and the bill arrives with the first subtle bug in a module nobody
   understands. Bound this *comprehension debt*: keep fully unread loops to *cheap,
@@ -1042,6 +1078,7 @@ section on the right instead.
 | "The command is documented in AGENTS.md, so it's covered." | Documented is not enforced. Pin the executable claim to a gate (§3). |
 | "My identity is on the commit, so the agent trailer is redundant." | The author line says *whose* commit it is; the trailer says *how it was made* (§5). |
 | "Safer to put this on a branch." | Unless it's risky per §6's list, the branch is ceremony that leaves litter behind. |
+| "It passed on my branch, so it's safe to merge." | `main` has moved since. Test it on top of the current one (§6). |
 | "The tree was dirty, so I stashed it first to get a clean start." | `git stash` takes a peer's and the human's work too. Work additively or escalate (§9). |
 | "These files aren't mine, so I tidied them up." | Unrecognized is not stray. Leave them and keep going (§9). |
 | "Tests are slow and this change is obviously safe." | "Obviously safe" is a self-grade, and the author is not the judge. Run the gate (§10). |

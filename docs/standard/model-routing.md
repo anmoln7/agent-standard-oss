@@ -71,7 +71,11 @@ is the policy for using it.
   models (ideally different vendors) on the same problem in parallel *without
   showing either the other's answer*, then synthesize the best of both. Blind
   parallel consultation avoids anchoring; a sequential second opinion inherits the
-  first answer's frame.
+  first answer's frame. For code, have two agents build it separately, then give both
+  versions, labeled only A and B, to a reviewer on another model. This costs at least
+  twice as much, so keep it for changes that are hard to undo.
+- **Review with a different model than the one that built it.** The same model tends to
+  miss the same things twice. For `agent-review`, set `AGENT_REVIEW_MODEL`.
 
 A worked, harness-specific setup for all of this is in
 [`examples/orchestration-workflow.md`](../../examples/orchestration-workflow.md).

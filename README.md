@@ -59,7 +59,8 @@ agent-standard keeps day-to-day work **safe** with:
 - Sanctioned commit identities ([§5](STANDARD.md#5-commit-authorship)), so no stray author lands in history — plus
   continuous agent-authorship disclosure, so agent-generated commits and PR
   activity are never invisible
-- A default-to-main commit flow ([§6](STANDARD.md#6-commit--push-flow-default-to-the-main-branch)), with branch + PR reserved for genuinely risky changes
+- A default-to-main commit flow ([§6](STANDARD.md#6-commit--push-flow-default-to-the-main-branch)), with branch + PR reserved for genuinely risky
+  changes, and one tested way into main when several agents work at once
 - Multi-account deploy hygiene ([§7](STANDARD.md#7-deploy-account-hygiene-multi-account-setups)), so a deploy never targets the wrong account
 - A pre-commit secret scan and a full-history secret audit ([templates](templates/), `bin/secrets-audit`)
 - Model-routing policy for multi-model setups ([§8](STANDARD.md#8-model-routing-multi-model-setups)): route bulk work

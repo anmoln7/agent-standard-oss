@@ -3,6 +3,38 @@
 All notable changes to agent-standard are documented here. Versions follow
 `MAJOR.MINOR.PATCH`.
 
+## [Unreleased]
+
+### Fixed
+
+- **`land-safely` no longer merges a change that was tested against an old `main`.** If
+  something else landed during the tests or the review, it rebases and tests again, up to
+  three times. A conflict, a failure, or a `main` that keeps moving leaves the PR open,
+  labeled `needs-human`, and the command exits 1.
+- **`land-safely` merges only the commit it tested,** and stops when a push is refused. It
+  used to carry on and could merge an older version of the branch.
+- **A re-run of `land-safely` can push after a rebase.** It replaces the branch's old
+  commits, but never commits on the remote that your branch hasn't seen. Needs git 2.30.
+- **A merge counts even when `gh` could not delete the local branch,** as it already did in
+  `pr-approve`. `crew` hits this, because its branches are checked out in worktrees.
+
+### Added
+
+- **§6: parallel agents share one way into `main`,** which tests each change on top of the
+  current `main`.
+- **§1: interview the owner for the product principles,** list goals with a number for each,
+  put a speed limit in the gate, and test on every operating system you support.
+- **§2: prove a check before cutting the rule it replaces,** and settle a measurable design
+  question with throwaway prototypes.
+- **§8 and §9: review with a different model than the builder,** compare two builds blind
+  when a change is hard to undo, and break the code on purpose to find tests that cannot
+  fail.
+
+### Changed
+
+- **`crew` agents fix a change that stopped passing on the current `main`,** not only one
+  the reviewer blocked.
+
 ## [0.12.0] - 2026-12-30
 
 Two checks on agent-written changes before they merge, and new rules for working with more

@@ -39,6 +39,8 @@ out="$("$BIN/pr-risk" classify main)"
 [ "$(echo "$out" | tail -1)" = "novel" ] && ok "first-time docs change classifies novel" \
                                          || no "expected novel, got: $(echo "$out" | tail -1)"
 "$BIN/pr-risk" learn main >/dev/null
+[ "$("$BIN/pr-risk" classify main | tail -1)" = "novel" ] && ok "one approval is not enough" \
+                                                       || no "one approval already made it routine"
 "$BIN/pr-risk" learn main >/dev/null
 out="$("$BIN/pr-risk" classify main)"
 [ "$(echo "$out" | tail -1)" = "routine" ] && ok "same signatures classify routine after 2 approvals" \
@@ -214,7 +216,7 @@ else ok "-m without a value is refused"; fi
 # Fake claude: records what it was asked and prints whatever $REVIEW says. Fake gh:
 # records the calls, so a merge shows up as "pr merge".
 mkdir -p "$TMP/revshim"
-printf '#!/bin/sh\ncat > "%s/review-ask"\nprintf "%%b\\n" "$REVIEW"\n' "$TMP" > "$TMP/revshim/claude"
+printf '#!/bin/sh\ncat > "%s/review-ask"\neval "${ON_REVIEW:-}" >/dev/null 2>&1\nprintf "%%b\\n" "$REVIEW"\n' "$TMP" > "$TMP/revshim/claude"
 printf '#!/bin/sh\necho "$*" >> "%s/gh-calls"\n' "$TMP" > "$TMP/revshim/gh"
 chmod +x "$TMP/revshim/claude" "$TMP/revshim/gh"
 review_case(){ # review_case <name> <what the reviewer says> [land-safely flag]
@@ -253,6 +255,80 @@ pushed hidden && ! grep -q "^pr merge" "$TMP/gh-calls" && grep -q "needs-human" 
   && ok "a change that hides a failure waits for a human, even when reviewed" || no "hidden: $(tail -3 "$TMP/hidden.out")"
 grep -q "npm test || true" "$TMP/gh-calls" && ok "and the PR says what was found" || no "the PR does not name the finding"
 teach_extra=""
+
+# ── land-safely: main can move while the reviewer reads ──────────────────────
+# Two changes can each pass alone and fail together. The fake reviewer lands another
+# change on main; the fake npm runs the repo's own test.sh.
+mkdir -p "$TMP/npmshim"
+printf '#!/bin/sh\necho run >> "%s/npm-calls"\neval "${ON_TEST:-}" >/dev/null 2>&1\nexec sh ./test.sh\n' "$TMP" > "$TMP/npmshim/npm"
+chmod +x "$TMP/npmshim/npm"
+land_on_main(){ # land_on_main <name> <shell edit>  — another change reaches origin/main
+  printf 'cd "%s-other" && git pull -q && %s && git add -A && git commit -qm other && git push -q origin HEAD:main' "$TMP/$1" "$2"
+}
+race_case(){ # race_case <name>  — README.md gains a line; the repo's test forbids a+b both "new"
+  git init -q --bare "$TMP/$1-origin"
+  make_repo "$TMP/$1-other"
+  printf '{"name":"x","scripts":{"test":"x"}}\n' > package.json
+  echo old > a; echo old > b
+  echo '! { [ "$(cat a)" = new ] && [ "$(cat b)" = new ]; }' > test.sh
+  git add -A && git commit -qm base && git remote add origin "$TMP/$1-origin" && git push -qu origin main
+  cd "$TMP" && git clone -q "$TMP/$1-origin" "$1" && cd "$1" || exit 1
+  : > "$TMP/gh-calls"; : > "$TMP/npm-calls"
+  echo new > a
+  git switch -qc teach && git commit -qam teach
+  "$BIN/pr-risk" learn main >/dev/null; "$BIN/pr-risk" learn main >/dev/null
+  git switch -q main && git merge -q --squash teach >/dev/null 2>&1 && git reset -q
+  REVIEW="VERDICT: PASS" PATH="$TMP/npmshim:$TMP/revshim:$PATH" "$BIN/land-safely" "change $1" > "$TMP/$1.out" 2>&1
+}
+merged(){ grep -q "^pr merge" "$TMP/gh-calls"; }
+held(){ ! merged && grep -q "needs-human" "$TMP/gh-calls"; }
+
+ON_REVIEW=""; export ON_REVIEW
+race_case still && merged && [ "$(grep -c . "$TMP/npm-calls")" = 1 ] \
+  && ok "main did not move: tested once, merged" || no "still: $(tail -3 "$TMP/still.out")"
+
+ON_REVIEW="$(land_on_main apart 'echo hi > unrelated')"
+race_case apart
+head="$(git -C "$TMP/apart-origin" rev-parse land/change-apart 2>/dev/null)"
+[ "$(grep -c . "$TMP/npm-calls")" = 2 ] && git -C "$TMP/apart-origin" merge-base --is-ancestor main land/change-apart \
+  && ok "main moved: the change is tested again on top of it" || no "apart: $(tail -3 "$TMP/apart.out")"
+grep -q "^pr merge.*--match-head-commit $head" "$TMP/gh-calls" \
+  && ok "and only the exact commit that was tested may merge" || no "merge not pinned: $(grep '^pr merge' "$TMP/gh-calls")"
+
+ON_REVIEW="$(land_on_main clash 'echo new > b')"
+race_case clash && no "a change that breaks the new main exited 0" || ok "passes alone, fails with what landed: the run fails"
+held && ok "and it waits instead of merging" || no "clash: $(tail -3 "$TMP/clash.out")"
+
+# the builder fixes it on the same branch, whose old commits are already on the remote
+ON_REVIEW=""; echo old > b
+REVIEW="VERDICT: PASS" PATH="$TMP/npmshim:$TMP/revshim:$PATH" "$BIN/land-safely" "change clash" > "$TMP/clash.out" 2>&1 \
+  && [ "$(git -C "$TMP/clash-origin" rev-parse land/change-clash)" = "$(git rev-parse HEAD)" ] \
+  && ok "a fixed change can be pushed again after the rebase" || no "re-run: $(tail -3 "$TMP/clash.out")"
+
+ON_REVIEW="$(land_on_main conflict 'echo other > a')"
+race_case conflict && no "a conflicting change exited 0" || ok "a conflict with what landed fails the run"
+held && [ -z "$(git status --porcelain)" ] && [ ! -d .git/rebase-merge ] \
+  && ok "and leaves no half-finished rebase" || no "conflict: $(git status | head -3)"
+
+ON_REVIEW=""; ON_TEST="$(land_on_main busy 'date +%s%N >> unrelated; echo $$ >> unrelated')"; export ON_TEST
+race_case busy; held && [ "$(grep -c . "$TMP/npm-calls")" -le 4 ] \
+  && ok "a main that never stops moving ends in a hold, not a loop" || no "busy: $(tail -3 "$TMP/busy.out")"
+ON_TEST=""
+
+# in a worktree, gh merges and then fails to delete the branch: that is still a merge
+cp "$TMP/revshim/gh" "$TMP/gh-plain"
+printf 'case "$*" in "pr merge"*) exit 1 ;; "pr view"*state*) echo "${PR_STATE:-}" ;; esac\n' >> "$TMP/revshim/gh"
+PR_STATE=MERGED; export PR_STATE
+race_case worktree; grep -q "✓ merged" "$TMP/worktree.out" && ok "a merge counts even if gh could not delete the branch" || no "worktree: $(tail -3 "$TMP/worktree.out")"
+PR_STATE=OPEN
+race_case refusal; grep -q "✓ merged" "$TMP/refusal.out" && no "a failed merge was reported as merged" || ok "a merge GitHub refused is not reported as merged"
+mv "$TMP/gh-plain" "$TMP/revshim/gh"
+
+# a push the remote refuses must stop the run, not go on to merge an older commit
+ON_REVIEW="printf '#!/bin/sh\nexit 1\n' > '$TMP/refused-origin/hooks/pre-receive'; chmod +x '$TMP/refused-origin/hooks/pre-receive'"
+race_case refused && no "a refused push exited 0" || ok "a refused push stops the run"
+merged && no "and it still tried to merge" || ok "and nothing is merged"
+ON_REVIEW=""
 
 if command -v npm >/dev/null 2>&1; then
   make_repo "$TMP/gaterepo-origin"
@@ -508,6 +584,11 @@ got="$(HOME="$TMP/leakhome" audit --all)"
 got="$(AGENT_STD_ROOTS="$TMP/no-such-root" audit --all)"
 [ "$got" = 2 ] && ok "--all that finds no repos exits 2, not clean" || no "--all over nothing exited $got"
 
+# a PATH with everything the script could need except gitleaks
+mkdir -p "$TMP/noleaks"; for t in bash env git grep sed head; do ln -sf "$(command -v "$t")" "$TMP/noleaks/$t"; done
+PATH="$TMP/noleaks" "$BIN/secrets-audit" "$BIN/.." >/dev/null 2>&1; got=$?
+[ "$got" = 2 ] && ok "without gitleaks it exits 2, not clean" || no "without gitleaks it exited $got"
+
 # ── repo-audit: twin-dir drift check ─────────────────────────────────────────
 echo "repo-audit:"
 mkdir -p "$TMP/twina" "$TMP/twinb" "$TMP/emptyroot"
@@ -573,6 +654,42 @@ for f in "$BIN"/*; do
   echo "$listed" | grep -qx "$(basename "$f")" || missing="$missing $(basename "$f")"
 done
 [ -z "$missing" ] && ok "the README lists every bin/ script" || no "missing from the README tree:$missing"
+
+# ── this repo's own "Keep in sync" rules, each proved by breaking it ─────────
+echo "own rules:"
+fm_keys(){ awk '/^---$/ { n++; next } n==1 && /^[a-z_]+:/ { sub(/:.*/, ""); print }' | sort | tr '\n' ' '; }
+own_rules(){ ( cd "$1" || { echo "cannot read $1"; exit; }   # prints one line per broken rule
+  # every remote action is pinned to a commit, with the version in a comment
+  grep -hE '^[ -]*uses: ' .github/workflows/*.yml action.yml | grep -vE 'uses: (\./|[^@ ]+@[0-9a-f]{40} # v[0-9])' | sed 's/^/unpinned action: /'
+  # every manifest that carries a version is one sync-version writes
+  for f in .*-plugin/*.json; do
+    ! grep -q '"version"' "$f" || grep -qxF "$f" bin/sync-version || echo "sync-version does not know $f"
+  done
+  for f in bin/*; do grep -q "\`${f##*/}\|bin/${f##*/}" CHANGELOG.md || echo "not in the CHANGELOG: $f"; done
+  # the skeleton in STANDARD.md, minus the section that is optional everywhere
+  sed -n '/^### AGENTS.md skeleton/,/^### /p' STANDARD.md | grep '^## ' | grep -v '^## Diagrams' | while IFS= read -r h; do
+    for f in examples/AGENTS.md AGENTS.md; do grep -qxF "$h" "$f" || echo "$f lacks the skeleton's $h"; done
+  done
+  want="$(sed -n '/^## 2\. /,/^## 3\. /p' STANDARD.md | fm_keys)"
+  for f in templates/docs/solutions/*.md docs/solutions/*.md; do
+    [ "$(fm_keys < "$f")" = "$want" ] || echo "$f does not have the fields §2 asks for ($want)"
+  done
+) }
+broken="$(own_rules "$ROOT")"
+[ -z "$broken" ] && ok "every rule holds" || no "$broken"
+planted(){ # planted <what should be reported> <shell edit that breaks the rule>
+  rm -rf "$TMP/own" && mkdir "$TMP/own"
+  ( cd "$ROOT" && cp -R .github .claude-plugin .codex-plugin .cursor-plugin action.yml bin docs examples templates \
+      AGENTS.md CHANGELOG.md STANDARD.md "$TMP/own" )
+  ( cd "$TMP/own" && eval "$2" )
+  out="$(own_rules "$TMP/own")"
+  case "$out" in *"$1"*) ok "caught when planted: $1" ;; *) no "missed: $1 (got: $out)" ;; esac
+}
+planted "unpinned action" "echo '      - uses: actions/checkout@v4' >> .github/workflows/ci.yml"
+planted "sync-version does not know .new-plugin" "mkdir .new-plugin; echo '{\"version\": \"1.0.0\"}' > .new-plugin/plugin.json"
+planted "not in the CHANGELOG: bin/brand-new" "touch bin/brand-new"
+planted "examples/AGENTS.md lacks the skeleton's ## Gotchas" "sed 's/^## Gotchas/## Traps/' examples/AGENTS.md > x && mv x examples/AGENTS.md"
+planted "does not have the fields §2 asks for" "awk '{print} /^problem_type: bug/ {print \"severity: high | low\"}' STANDARD.md > x && mv x STANDARD.md"
 
 # ── check-config.sh: locks down a loose .env ─────────────────────────────────
 echo "check-config.sh:"

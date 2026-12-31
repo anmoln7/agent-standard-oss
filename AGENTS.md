@@ -88,17 +88,17 @@ change and its output quoted — not when the edit looks right.
 
 ## Keep in sync
 
-- Add/rename a `bin/` script → update the README "What's in the box" tree (a test checks
-  it) and CHANGELOG.
+- Add/rename a `bin/` script → update the README "What's in the box" tree and CHANGELOG
+  (tests check both).
 - Tag a release → edit the `VERSION` file and run `bin/sync-version`; it derives the
   version into all five plugin manifests (`.claude-plugin/`, `.codex-plugin/`,
   `.cursor-plugin/`) and the README "Enforce it in CI" pin. CI runs
   `sync-version --check` to catch any hand-edit that drifts from `VERSION`.
   Add a new version-carrying JSON manifest → add its path to `json_files` in
-  `bin/sync-version`, or it drifts silently.
-- Workflow `uses:` lines stay pinned to a commit SHA with a `# vN` comment — never a
-  bare mutable tag.
-- Change the AGENTS.md skeleton in STANDARD.md §1 → update `examples/AGENTS.md` (and this file).
+  `bin/sync-version` (a test checks it).
+- Workflow `uses:` lines stay pinned to a commit SHA with a `# vN` comment (a test checks it).
+- Change the AGENTS.md skeleton in STANDARD.md §1 → update `examples/AGENTS.md` and this
+  file (a test checks the headings, not the text under them).
 - Add/rename a STANDARD.md section → update the README "About" bullets (both lists
   link to sections by anchor, so a renamed heading breaks its link).
 - Add a CI gate → mention it in CONTRIBUTING's script rules.
@@ -106,7 +106,8 @@ change and its output quoted — not when the edit looks right.
   invocation in `.github/workflows/ci.yml`. `bin/doc-gate-check` enforces this in
   CI, so the pair cannot drift silently; add a new doc/CI command pair by
   appending a line to that script's `PAIRS`.
-- Add a fix-log frontmatter field in STANDARD.md §2 → update `templates/docs/solutions/EXAMPLE-*.md`.
+- Add a fix-log frontmatter field in STANDARD.md §2 → update `templates/docs/solutions/EXAMPLE-*.md`
+  and `docs/solutions/` (a test checks both).
 - `.gitattributes` forces LF on every text file via a blanket `* text=auto eol=lf`,
   so a new script under any path is covered automatically — no per-path pattern to add.
 
