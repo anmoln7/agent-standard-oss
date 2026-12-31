@@ -330,6 +330,35 @@ race_case refused && no "a refused push exited 0" || ok "a refused push stops th
 merged && no "and it still tried to merge" || ok "and nothing is merged"
 ON_REVIEW=""
 
+# a repo's own gate has many names, and a change nothing tested must not merge itself
+gate_case(){ # gate_case <name> <gate file or npm script> <pass|fail>  — "none" adds no gate
+  make_repo "$TMP/$1-origin"
+  case "$2" in
+    none) ;;
+    npm:*) printf '{"name":"x","scripts":{"%s":"x"}}\n' "${2#npm:}" > package.json ;;
+    *) mkdir -p "$(dirname "$2")"
+       printf '#!/bin/sh\necho run >> "%s/gate-calls"\n[ "$(cat a)" != broken ]\n' "$TMP" > "$2"; chmod +x "$2" ;;
+  esac
+  echo '[ "$(cat a)" != broken ]' > test.sh; echo old > a
+  git add -A && git commit -qm base
+  cd "$TMP" && git clone -q "$TMP/$1-origin" "$1" && cd "$1" || exit 1
+  : > "$TMP/gh-calls"; : > "$TMP/npm-calls"; : > "$TMP/gate-calls"
+  if [ "$3" = pass ]; then echo new > a; else echo broken > a; fi
+  git switch -qc teach && git commit -qam teach
+  "$BIN/pr-risk" learn main >/dev/null; "$BIN/pr-risk" learn main >/dev/null
+  git switch -q main && git merge -q --squash teach >/dev/null 2>&1 && git reset -q
+  REVIEW="VERDICT: PASS" PATH="$TMP/npmshim:$TMP/revshim:$PATH" "$BIN/land-safely" "change $1" > "$TMP/$1.out" 2>&1
+}
+for g in npm:verify check.sh tools/verify.sh scripts/verify.sh tests/run-tests.sh; do
+  n="gate-$(echo "$g" | tr -c 'a-z\n' -)"
+  gate_case "$n-bad" "$g" fail && no "$g failed and land-safely went on" || ok "a failing $g stops the run"
+  pushed "$n-bad" && no "and it was pushed" || ok "and nothing is pushed"
+  gate_case "$n-good" "$g" pass && merged && grep -q run "$TMP/npm-calls" "$TMP/gate-calls" \
+    && ok "a passing $g merges" || no "$g: $(tail -3 "$TMP/$n-good.out")"
+done
+gate_case untested none pass; held && grep -q "NOTHING TESTED IT" "$TMP/untested.out" \
+  && ok "code in a repo with no checks waits for a human" || no "untested: $(tail -3 "$TMP/untested.out")"
+
 if command -v npm >/dev/null 2>&1; then
   make_repo "$TMP/gaterepo-origin"
   cd "$TMP" && git clone -q "$TMP/gaterepo-origin" gaterepo && cd gaterepo || exit 1

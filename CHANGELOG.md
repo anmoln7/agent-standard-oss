@@ -13,6 +13,11 @@ All notable changes to agent-standard are documented here. Versions follow
   labeled `needs-human`, and the command exits 1.
 - **`land-safely` merges only the commit it tested,** and stops when a push is refused. It
   used to carry on and could merge an older version of the branch.
+- **`land-safely` runs the repo's own gate, whatever it is called.** It only knew `test`,
+  `typecheck` and `lint`, so a repo with one `verify` script, a `check.sh`, a
+  `tools/verify.sh` or a `tests/run-tests.sh` had a broken change merged untested.
+- **Code that nothing tested no longer merges itself.** With no checks to run, the PR stays
+  open, labeled `needs-human`. Changes to `.md` and `.txt` files still merge.
 - **A re-run of `land-safely` can push after a rebase.** It replaces the branch's old
   commits, but never commits on the remote that your branch hasn't seen. Needs git 2.30.
 - **A merge counts even when `gh` could not delete the local branch,** as it already did in

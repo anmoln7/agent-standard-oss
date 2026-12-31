@@ -12,7 +12,7 @@
 #   2. commit staged/unstaged work              [auto, secret-scan hook runs]
 #   3. rebase onto latest origin/main           [auto, stops on conflict]
 #   4. gitleaks scan of the branch diff         [auto, gate]
-#   5. tests / lint if defined                  [auto, gate]
+#   5. the repo's own checks                    [auto, gate; no checks at all = no auto-merge]
 #   6. fake-green, then review by a second agent [auto, gate; a finding or no verdict = no auto-merge]
 #   7. >>> E2E + EVIDENCE                        [hand-off: /verify, capture screenshot/log]
 #   8. push + open PR via gh                     [auto]
@@ -112,18 +112,23 @@ if command -v gitleaks >/dev/null 2>&1 && [ -z "$dry" ]; then
     || { echo "🛑 gitleaks found a secret in the branch diff. Aborting."; exit 1; }
 else echo "  \$ gitleaks scan (branch diff)"; fi
 
-# 5. typecheck / tests / lint if the repo defines them (gate — a failure aborts
-#    before push). Typecheck first: a compile error in a file no test loads
+# 5. the repo's own checks, whatever it calls them (gate — a failure aborts before
+#    push). Typecheck comes before the tests: a compile error in a file no test loads
 #    passes the test suite (§1 static layer).
 checks(){
-if [ -f package.json ]; then
-  if grep -q '"typecheck"' package.json; then gate npm run typecheck --silent
-  elif [ -f tsconfig.json ] && [ -x node_modules/.bin/tsc ]; then gate node_modules/.bin/tsc --noEmit
+tested=""
+for script in verify typecheck test lint; do
+  if [ -f package.json ] && grep -q "\"$script\"" package.json; then
+    gate npm run "$script" --silent; tested=1
+  elif [ "$script" = typecheck ] && [ -f tsconfig.json ] && [ -x node_modules/.bin/tsc ]; then
+    gate node_modules/.bin/tsc --noEmit; tested=1
   fi
-  ! grep -q '"test"' package.json || gate npm test --silent
-  ! grep -q '"lint"' package.json || gate npm run lint --silent
-elif [ -f pyproject.toml ] || ls *_test.py test_*.py >/dev/null 2>&1; then
-  ! command -v pytest >/dev/null || gate pytest -q
+done
+for script in check.sh tools/verify.sh scripts/verify.sh tests/run-tests.sh; do
+  [ ! -x "$script" ] || { gate "./$script"; tested=1; }
+done
+if [ ! -f package.json ] && { [ -f pyproject.toml ] || ls ./*_test.py ./test_*.py >/dev/null 2>&1; }; then
+  ! command -v pytest >/dev/null || { gate pytest -q; tested=1; }
 fi
 }
 checks
@@ -132,6 +137,10 @@ checks
 #    right, so this does not stop the run: step 9 leaves the PR for a human.
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 hold=""; hidden=""
+# Prose needs no test. Code that nothing tested must not merge itself.
+if [ -z "$tested$dry" ] && git diff --name-only "origin/$default"...HEAD | grep -qvE '\.(md|txt)$'; then
+  hold="NOTHING TESTED IT"; echo "  ★ this repo has no checks that land-safely can find"
+fi
 if [ -n "$dry" ]; then echo "  \$ fake-green origin/$default"
 else
   hidden="$("$SELF_DIR/fake-green" "origin/$default" 2>&1)"; rc=$?
