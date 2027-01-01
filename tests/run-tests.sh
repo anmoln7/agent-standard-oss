@@ -217,13 +217,13 @@ else ok "-m without a value is refused"; fi
 # records the calls, so a merge shows up as "pr merge".
 mkdir -p "$TMP/revshim"
 printf '#!/bin/sh\ncat > "%s/review-ask"\neval "${ON_REVIEW:-}" >/dev/null 2>&1\nprintf "%%b\\n" "$REVIEW"\n' "$TMP" > "$TMP/revshim/claude"
-# $CI is what GitHub answers about the checks: a list of states, one per question asked.
+# $CI_SAYS (not $CI, which GitHub sets) is what GitHub answers about the checks: a list of states, one per question asked.
 cat > "$TMP/revshim/gh" <<GH
 #!/bin/sh
 echo "\$*" >> "$TMP/gh-calls"
 case "\$*" in *statusCheckRollup*)
   n=\$(grep -c statusCheckRollup "$TMP/gh-calls")
-  set -- \${CI:-none}; while [ "\$n" -gt 1 ] && [ \$# -gt 1 ]; do shift; n=\$((n-1)); done
+  set -- \${CI_SAYS:-none}; while [ "\$n" -gt 1 ] && [ \$# -gt 1 ]; do shift; n=\$((n-1)); done
   [ "\$1" = error ] && exit 1
   [ "\$1" = old ] && { echo "0000000 green"; exit 0; }
   echo "\$(git rev-parse HEAD) \$1" ;;
@@ -338,7 +338,7 @@ race_case refusal; grep -q "✓ merged" "$TMP/refusal.out" && no "a failed merge
 mv "$TMP/gh-plain" "$TMP/revshim/gh"
 
 # CI on the pull request has to pass as well, and no answer is not a pass
-ci_case(){ CI="$2"; export CI; race_case "$1"; }
+ci_case(){ CI_SAYS="$2"; export CI_SAYS; race_case "$1"; }
 ci_case cigreen "none pending old green" && merged && ok "waits for CI on the pushed commit, then merges" || no "cigreen: $(tail -3 "$TMP/cigreen.out")"
 ci_case cired "pending failed" && no "red CI exited 0" || ok "red CI fails the run"
 held && ok "and waits for a human" || no "cired: $(tail -3 "$TMP/cired.out")"
@@ -349,7 +349,7 @@ base_extra='mkdir -p .github/workflows; printf "on:\n  pull_request:\n" > .githu
 ci_case nostart "none"; held && ok "a repo whose CI never started waits for a human" || no "nostart: $(tail -3 "$TMP/nostart.out")"
 base_extra='mkdir -p .github/workflows; printf "on:\n  schedule:\n    - cron: x\njobs:\n  a:\n    if: github.event.pull_request.number\n" > .github/workflows/nightly.yml'
 ci_case nopr "none"; merged && ok "a workflow that does not run on pull requests is not waited for" || no "nopr: $(tail -3 "$TMP/nopr.out")"
-base_extra=""; CI=""
+base_extra=""; CI_SAYS=""
 
 # a push the remote refuses must stop the run, not go on to merge an older commit
 ON_REVIEW="printf '#!/bin/sh\nexit 1\n' > '$TMP/refused-origin/hooks/pre-receive'; chmod +x '$TMP/refused-origin/hooks/pre-receive'"
