@@ -3,7 +3,18 @@
 All notable changes to agent-standard are documented here. Versions follow
 `MAJOR.MINOR.PATCH`.
 
-## [Unreleased]
+## [0.15.0] - 2027-01-01
+
+Agents now name the choices they make for you, so you can review those instead of every diff.
+Before you upgrade:
+
+- **Your agents won't write `Decision:` lines until you ask.** They read your `AGENTS.md`, not
+  this standard. Copy the last paragraph of `examples/AGENTS.md` into yours. `crew` agents
+  already get the instruction.
+- **More PRs can wait for you.** `land-safely` no longer merges a change whose `Decision:` line
+  says "Hard to undo". It relies on the agent saying so.
+- **The first `decisions` run shows every `Decision:` line in your history.** Run
+  `decisions done` to start fresh.
 
 ### Added
 
