@@ -268,6 +268,22 @@ pushed hidden && ! grep -q "^pr merge" "$TMP/gh-calls" && grep -q "needs-human" 
 grep -q "npm test || true" "$TMP/gh-calls" && ok "and the PR says what was found" || no "the PR does not name the finding"
 teach_extra=""
 
+# the same routine, reviewed change, whose author says it cannot be taken back
+undo_case(){ # undo_case <name> <end of the decision line>
+  make_repo "$TMP/$1-origin"; cd "$TMP" && git clone -q "$TMP/$1-origin" "$1" && cd "$1" || exit 1
+  : > "$TMP/gh-calls"; git switch -qc work; echo "second line" >> README.md
+  git commit -qam "change it" -m "Decision: drop the old column, not keep both. $2"
+  "$BIN/pr-risk" learn main >/dev/null; "$BIN/pr-risk" learn main >/dev/null
+  REVIEW="VERDICT: PASS" PATH="$TMP/revshim:$PATH" "$BIN/land-safely" "change $1" > "$TMP/$1.out" 2>&1
+}
+undo_case easy "Easy to undo."
+grep -q "^pr merge" "$TMP/gh-calls" && ok "a decision that is easy to undo merges" || no "easy: $(tail -3 "$TMP/easy.out")"
+undo_case hard "Hard to
+undo."
+! grep -q "^pr merge" "$TMP/gh-calls" && grep -q "needs-human" "$TMP/gh-calls" \
+  && ok "one that is hard to undo waits for a human, even when reviewed" || no "hard: $(tail -3 "$TMP/hard.out")"
+grep -q "drop the old column" "$TMP/gh-calls" && ok "and the PR says which decision" || no "the PR does not name the decision"
+
 # ── land-safely: main can move while the reviewer reads ──────────────────────
 # Two changes can each pass alone and fail together. The fake reviewer lands another
 # change on main; the fake npm runs the repo's own test.sh.
@@ -1255,6 +1271,50 @@ make_repo "$TMP/ghroot2/lib"; git remote add origin https://github.com/owner-b/l
 out="$(AGENT_STD_ROOTS="$TMP/ghroot1:$TMP/ghroot2" PATH="$TMP/ghshim:$PATH" "$BIN/gh-check" --list)"
 echo "$out" | grep -q '^    app$' && echo "$out" | grep -q '^    lib$' \
   && ok "--list covers every AGENT_STD_ROOTS root" || no "--list missed a root: $out"
+
+# ── decisions: every Decision: line is shown once, until marked read ─────────
+echo "decisions:"
+R="$TMP/dec-repos"; mkdir -p "$R"
+dcommit(){ # dcommit <repo> <unix time> <message>
+  [ -d "$R/$1/.git" ] || git init -q "$R/$1"
+  GIT_COMMITTER_DATE="@$2 +0000" GIT_AUTHOR_DATE="@$2 +0000" \
+    git -C "$R/$1" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m "$3"
+}
+de(){ AGENT_STD_ROOTS="$R" "$BIN/decisions" "$@" > "$TMP/de-out" 2>&1; }
+said(){ grep -qF -- "$1" "$TMP/de-out"; }
+de && no "no repos at all was reported as nothing to read" || ok "finding no repos is an error, not good news"
+git init -q "$R/empty"; de && said "Nothing new" && ! said "could not read" \
+  && ok "a repo with no commits has nothing to read" || no "empty: $(cat "$TMP/de-out")"
+de "done"; said "Nothing to mark" && ok "done before any list marks nothing" || no "early done: $(cat "$TMP/de-out")"
+dcommit shop 1000 "feat: a
+
+Decision: ten tries, not a picture puzzle. Easy to undo.
+Decision: drop the old address, not keep both,
+because nobody called it. Hard to undo.
+
+Co-Authored-By: X <x@example.com>"
+dcommit blog 2000 "docs: explain the Decision: line"
+dcommit blog 3000 "feat: b
+
+Decision: one page, not three. Easy to undo."
+de && said "3 decisions" && ok "finds every decision line in every repo" || no "count: $(cat "$TMP/de-out")"
+said "because nobody called it. Hard to undo." && ! said "Co-Authored" \
+  && ok "a line that wraps stays whole, and ends there" || no "wrap: $(cat "$TMP/de-out")"
+[ "$(grep -n 'old address' "$TMP/de-out" | cut -d: -f1)" -lt "$(grep -n 'one page' "$TMP/de-out" | cut -d: -f1)" ] \
+  && ok "the hard ones come first" || no "order: $(cat "$TMP/de-out")"
+said "blog, 1970-01-01, commit" && ok "each says its repo, day, and commit" || no "where: $(cat "$TMP/de-out")"
+de; said "3 decisions" && ok "looking does not mark them read" || no "read by looking: $(cat "$TMP/de-out")"
+dcommit shop 2500 "feat: c
+
+Decision: arrived after the list, with an older date. Hard to undo."
+de "done"; de; said "1 decision " && said "arrived after" \
+  && ok "one that arrives late with an old date is still shown" || no "late: $(cat "$TMP/de-out")"
+de "done"; de; said "Nothing new" && ok "done clears what was shown" || no "clear: $(cat "$TMP/de-out")"
+de --all; said "4 decisions" && ok "--all still shows everything" || no "all: $(cat "$TMP/de-out")"
+git -C "$R/shop" worktree add -q "$R/shop-copy" -b copy 2>/dev/null
+de --all; said "4 decisions" && ok "a worktree does not count them twice" || no "worktree: $(cat "$TMP/de-out")"
+mkdir -p "$R/broken/.git"; de; said "could not read broken" && ok "a repo it cannot read is named" || no "broken: $(cat "$TMP/de-out")"
+de dnoe && no "a typo was accepted" || ok "a typo is an error"
 
 # ── friction: repeats group, closes stick, and a returning problem is flagged ─
 echo "friction:"

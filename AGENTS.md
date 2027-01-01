@@ -115,3 +115,7 @@ change and its output quoted — not when the edit looks right.
 
 Default: commit and push straight to `main` (per STANDARD.md §6). Branch + PR only for
 risky changes. Tag releases (`vX.Y.Z`) and add a CHANGELOG entry.
+
+When you choose between real options that a user would notice, add a line to the commit
+message: `Decision: <choice>, not <other option>. Easy to undo.` If it is hard to undo, ask
+first.

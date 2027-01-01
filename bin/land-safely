@@ -13,7 +13,8 @@
 #   3. rebase onto latest origin/main           [auto, stops on conflict]
 #   4. gitleaks scan of the branch diff         [auto, gate]
 #   5. the repo's own checks                    [auto, gate; no checks at all = no auto-merge]
-#   6. fake-green, then review by a second agent [auto, gate; a finding or no verdict = no auto-merge]
+#   6. fake-green, then review by a second agent [auto, gate; a finding or no verdict = no auto-merge.
+#      So does a "Decision:" line in a commit message that says "Hard to undo"]
 #   7. >>> E2E + EVIDENCE                        [hand-off: /verify, capture screenshot/log]
 #   8. push + open PR via gh                     [auto]
 #   9. merge if routine, else leave for you      [auto; waits for CI on the PR. If main moved
@@ -155,6 +156,12 @@ else
   esac
 fi
 
+#    The author says this is hard to undo: a person decides, however good the diff is.
+undo="$(git log --grep='^Decision: ' --format=%B "origin/$default"..HEAD 2>/dev/null)"
+if printf '%s' "$undo" | tr '\n' ' ' | grep -qi 'hard to undo'; then
+  hold="HARD TO UNDO"; echo "  ★ a decision in this change is hard to undo"
+else undo=""; fi
+
 #    A different agent reviews the diff (gate). A block stops before push. No verdict
 #    never counts as a pass: the PR still opens, but step 9 leaves it for a human.
 if [ -n "$dry" ]; then echo "  \$ agent-review origin/$default"
@@ -258,6 +265,9 @@ fi
 \`\`\`
 $hidden
 \`\`\`" >/dev/null 2>&1
+[ -z "$undo" ] || gh pr comment "$branch_now" --body "**land-safely: this is hard to undo, so a person decides.**
+
+$undo" >/dev/null 2>&1
 if [ "$verdict" = "routine" ] && [ -n "$hold" ]; then
   gh label create needs-human --color FBCA04 --description "novel change; needs human review" >/dev/null 2>&1
   gh pr edit "$branch_now" --add-label "needs-human" >/dev/null 2>&1

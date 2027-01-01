@@ -60,7 +60,8 @@ agent-standard keeps day-to-day work **safe** with:
   continuous agent-authorship disclosure, so agent-generated commits and PR
   activity are never invisible
 - A default-to-main commit flow ([§6](STANDARD.md#6-commit--push-flow-default-to-the-main-branch)), with branch + PR reserved for genuinely risky
-  changes, and one tested way into main when several agents work at once
+  changes, one tested way into main when several agents work at once, and a list of
+  what agents decided for you
 - Multi-account deploy hygiene ([§7](STANDARD.md#7-deploy-account-hygiene-multi-account-setups)), so a deploy never targets the wrong account
 - A pre-commit secret scan and a full-history secret audit ([templates](templates/), `bin/secrets-audit`)
 - Model-routing policy for multi-model setups ([§8](STANDARD.md#8-model-routing-multi-model-setups)): route bulk work
@@ -90,7 +91,7 @@ opting into:
 | --- | --- | --- |
 | **Instruction drift control** | `AGENTS.md` + `CLAUDE.md` include, `docs/solutions/` fix log, `## Keep in sync` blocks | Docs-only — no code runs, nothing is installed |
 | **Read-only checks** | `adopt --check`, `repo-audit`, `fake-green`, the `standard-compliance` CI action | Read-only — scans and reports, changes nothing |
-| **Private log** | `friction` | Writes one file under `~/.config/agent-standard/`, never your repo |
+| **Private log** | `friction`, `decisions` | Write only their own files under `~/.config/agent-standard/`, never your repo |
 | **Local hooks** | `templates/hooks/` (SessionStart self-healing) and `templates/git/hooks/pre-commit` (secret scan) | Local automation — runs on your machine, you review the template before copying it in |
 | **Write-capable automation** | `adopt` (interactive/`--yes`), `land-safely`, `pr-approve`, `crew` | Write-capable — commits, pushes, or drives multi-agent work |
 
@@ -206,6 +207,7 @@ bin/                               reusable agent-workflow scripts (bash, no dep
   agent-review                     a second agent reads the diff: PASS, BLOCK, or no verdict
   fake-green                       did the diff fix the failure, or hide it (skip, retry, `|| true`)?
   gh-check                         are git and gh logged in as this repo's owner? (`--fix` switches)
+  decisions                        what agents chose for you, from `Decision:` lines in commits
   friction                         log what agents worked around; list repeats, close when fixed
   crew / wt                        run parallel agent tasks; manage git worktrees
                                    (worktree = a parallel checkout of the same repo)
@@ -222,7 +224,7 @@ examples/
   orchestration-workflow.md        a worked orchestrator + workers model setup (§8)
 ```
 
-Scripts are config-first. `repo-audit`, `secrets-audit --all`, and `gh-check --list`
+Scripts are config-first. `repo-audit`, `secrets-audit --all`, `gh-check --list`, and `decisions`
 scan `AGENT_STD_ROOTS` (colon-separated, default `~/Documents/GitHub:~/Code:~/src`).
 `secrets-audit` exits 1 on a secret or a failed scan, so it can gate. `repo-audit` can also
 watch "Keep in sync" twins — set `AGENT_STD_TWIN_DIRS="dirA:dirB"` and it flags

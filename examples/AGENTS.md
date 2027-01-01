@@ -62,3 +62,7 @@ quoted — not when the code looks right.
 
 Default: commit and push straight to `main`. Branch + PR only for schema migrations, large
 refactors, or anything that could leave `main` undeployable (per the house standard §6).
+
+When you choose between real options that a user would notice, add a line to the commit
+message: `Decision: <choice>, not <other option>. Easy to undo.` If it is hard to undo, ask
+first.

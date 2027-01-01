@@ -3,6 +3,23 @@
 All notable changes to agent-standard are documented here. Versions follow
 `MAJOR.MINOR.PATCH`.
 
+## [Unreleased]
+
+### Added
+
+- **`decisions` lists what agents chose for you,** from `Decision:` lines in commit messages
+  across your repos, hard to undo first. `decisions done` marks the list read.
+- **§6: review decisions, not every diff.** What counts as a decision, what needs a yes first,
+  and what still gets checked in the code. The `AGENTS.md` skeleton and example mention it.
+- **§1: test an invariant itself** where a mistake costs money or data, on generated inputs.
+
+### Changed
+
+- **`land-safely` leaves a PR open when a `Decision:` line says "Hard to undo",** even if the
+  kind of change is routine and every check passed. The decision is posted on the PR.
+- **`crew` agents write `Decision:` lines.**
+- **§2:** reopen a decision when the condition that favored a rejected option comes true.
+
 ## [0.14.0] - 2026-12-31
 
 `land-safely` now waits for CI, so a routine change no longer merges while its checks are

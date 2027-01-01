@@ -1,0 +1,63 @@
+#!/bin/bash
+# decisions — what agents decided for you, so you review the choices and not every diff.
+#
+#   decisions          # new ones, hard to undo first. Looking does not mark them read.
+#   decisions done     # you read the list: mark what it showed as read
+#   decisions --all    # every one ever
+#
+# Reads the "Decision:" lines in commit messages (STANDARD.md, "Commit + push flow") on
+# every local branch of every repo under AGENT_STD_ROOTS (colon-separated, default
+# ~/Documents/GitHub:~/Code:~/src). Never touches a repo. WRITES two files of its own:
+# ~/.config/agent-standard/decisions (what you have read) and decisions.shown.
+set -uo pipefail
+# Remember each decision, not a time: a merged PR or another machine's work can arrive
+# after you read the list and still carry an older date.
+READ="$HOME/.config/agent-standard/decisions"
+SHOWN="$READ.shown"
+mkdir -p "$(dirname "$READ")"; touch "$READ"
+
+seen="$READ"
+case "${1:-}" in
+  "") ;;
+  --all) seen=/dev/null ;;
+  done)
+    [ -s "$SHOWN" ] || { echo "Nothing to mark. Run 'decisions' first."; exit 0; }
+    cat "$SHOWN" >> "$READ" && rm "$SHOWN" && echo "Marked as read."; exit ;;
+  *) sed -n '4,6p' "$0" | sed 's/^# *//' >&2; exit 1 ;;
+esac
+
+found="$(mktemp)"; trap 'rm -f "$found"' EXIT
+repos=0
+IFS=: read -r -a roots <<< "${AGENT_STD_ROOTS:-$HOME/Documents/GitHub:$HOME/Code:$HOME/src}"
+for root in "${roots[@]}"; do
+  for repo in "$root"/*/; do
+    [ -d "$repo.git" ] || continue   # a worktree has a .git file: same commits, skip it
+    repos=$((repos+1)); name="$(basename "$repo")"
+    # One line each: <0 = hard to undo> <commit time> <day> <repo> <commit> <text>
+    git -C "$repo" log --branches --grep='^Decision: ' --format='%x01%ct %cs %h%n%B' 2>/dev/null |
+      awk -v repo="$name" -v seen="$seen" '
+        BEGIN { while ((getline line < seen) > 0) old[line] = 1 }
+        function out() {
+          gsub(/\t/, " ", text)
+          if (text != "" && !((repo "\t" text) in old) && !dup[text]++)
+            printf "%d\t%s\t%s\t%s\t%s\t%s\n", (tolower(text) !~ /hard to undo/), when, day, repo, hash, text
+          text = ""
+        }
+        /^\001/ { out(); when = substr($1, 2); day = $2; hash = $3; next }
+        /^Decision: / { out(); text = substr($0, 11); next }
+        /^[[:space:]]*$/ || /^[A-Z][A-Za-z-]*: / { out(); next }
+        text != "" { text = text " " $0 }
+        END { out() }' >> "$found" || echo "⚠ could not read $name" >&2
+  done
+done
+[ "$repos" -gt 0 ] || { echo "No git repos found. Set AGENT_STD_ROOTS to the folder that holds them." >&2; exit 1; }
+[ -s "$found" ] || { echo "Nothing new to read."; exit 0; }
+
+tab="$(printf '\t')"
+[ "$seen" = /dev/null ] || cut -f4,6 "$found" > "$SHOWN"
+n="$(grep -c . "$found")"
+echo "$n decision$([ "$n" = 1 ] || echo s) made for you"
+sort -t "$tab" -k1,1n -k2,2nr "$found" | while IFS="$tab" read -r _ _ day repo hash text; do
+  printf '\n• %s\n  %s, %s, commit %s\n' "$text" "$repo" "$day" "$hash"
+done
+printf '\nWant one changed? Tell any agent which. All fine? Run: decisions done\n'

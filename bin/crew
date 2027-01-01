@@ -83,6 +83,11 @@ and run the same command again, at most twice; still blocked, stop and say what 
 It can take 30 minutes, so run it in the background and wait for it to finish.
 Do not push directly; do not edit unrelated files.
 
+If you chose between real options and someone outside the code would notice, commit the
+change yourself before land-safely, with one line per choice in the message body:
+  Decision: <choice>, not <other option>. Easy to undo.
+Write "Hard to undo." instead when it is. That leaves the PR open for a person.
+
 If the environment trips you up (a missing tool, a broken hook, a stale doc), log it
 even if you get past it, with no secrets in the text:
   $(printf %q "$SELF_DIR/friction") log "<short title>" -w "<what you did instead>"

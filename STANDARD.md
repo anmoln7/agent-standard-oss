@@ -112,7 +112,8 @@ to say" below).
 ## Commit flow
 One or two lines: the repo's default (commit straight to `main`, or branch + PR),
 deferring to §6 for the rule. Only the repo-specific part belongs here — the
-account/deploy note, or "this repo branches because X."
+account/deploy note, or "this repo branches because X." If you review decisions
+(§6), say so here: agents read this file, not the standard.
 
 ## Diagrams
 Where the architecture/data-flow diagrams live, if the repo has them (e.g.
@@ -124,8 +125,9 @@ Keep AGENTS.md scannable. Anything that is a *specific past incident* goes in
 `docs/solutions/`, not inline. That keeps AGENTS.md from growing without bound.
 
 The last two sections are **conditional, not mandatory**. `## Commit flow` earns
-its place only when the repo diverges from §6's default or carries an
-account/deploy note; a repo that just follows the default needs no section.
+its place only when the repo diverges from §6's default, carries an
+account/deploy note, or asks for `Decision:` lines; a repo that just follows the
+default needs no section.
 `## Diagrams` exists only when diagrams do — an empty "Diagrams" heading is the
 ceremony §3 warns against, not compliance. They are in the skeleton because nearly
 every repo grows them, not because every repo must.
@@ -157,6 +159,11 @@ An invariant that can be checked mechanically belongs in the ship gate or a sync
 contract (§3) as well — the block tells the agent, the check catches the agent
 that didn't read it. The block is not a substitute for the gate; it's what makes
 a violation legible when the gate flags it.
+
+**Where a mistake costs money or data, test the invariant itself.** Example tests cover only
+the cases somebody thought of. Write the rule as the test ("a refund is never more than the
+payment") and run it on every input, or on thousands of generated ones. If timing matters,
+generate the order of events too. Then plant a realistic bug to prove the test catches it.
 
 ### What "Before shipping" has to say
 
@@ -509,7 +516,7 @@ A few paragraphs is enough.
 an architectural question with one confident design, then list strawmen as
 "rejected." So each alternative names a condition under which it would have *won*
 ("if we needed X, this one"). One with no winning condition was never in the
-running; leave it out.
+running; leave it out. If that condition later comes true, reopen the decision.
 
 **Settle a measurable question by measuring.** When the choice turns on speed, size, or
 whether something works at all, build a throwaway version of each option and compare them
@@ -723,6 +730,30 @@ agents: before it merges, it waits for CI to pass, checks whether `main` moved, 
 rebases and tests again. Make the CI checks required as well, so nobody else can merge
 early. GitHub offers that on public repos, and on private ones only with a paid plan.
 If the queue gets slow, test a few changes together, and split the group only when it fails.
+
+### Review decisions, not every diff
+
+Agents make choices you never asked about, and a long diff hides them. So the agent names
+each one in the commit message:
+
+```
+Decision: sign-in links expire after 15 minutes, not 24 hours. Easy to undo.
+```
+
+- **What counts:** a choice between real options that someone outside the code would notice,
+  such as what a user sees, a limit, stored data, a public interface, or a new dependency.
+  Names and structure inside a module don't count. A bug fix does, when it picks the new
+  behavior.
+- **Hard to undo needs a yes first.** That covers deleting data, changing an interface others
+  use, and sending anything out. The agent asks. With nobody there to ask, it ends the line
+  with "Hard to undo." and leaves the change on a branch; `land-safely` won't merge it.
+- **You read the rest afterwards.** `decisions` lists the new ones from all your repos, hard
+  to undo first. When a later decision reverses one, its line says so.
+- **The checks still run on the code.** The line says what the agent meant to do, not what the
+  code does. Tests and the second agent's review cover that, and §9 lists the code a person
+  still has to read.
+
+A choice that needs more than a line gets a decision record (§2).
 
 ---
 
@@ -1080,6 +1111,7 @@ section on the right instead.
 | "My identity is on the commit, so the agent trailer is redundant." | The author line says *whose* commit it is; the trailer says *how it was made* (§5). |
 | "Safer to put this on a branch." | Unless it's risky per §6's list, the branch is ceremony that leaves litter behind. |
 | "It passed on my branch, so it's safe to merge." | `main` has moved since. Test it on top of the current one (§6). |
+| "It's just a bug fix, so there was nothing to decide." | If users will see different behavior, you picked it. Write the `Decision:` line (§6). |
 | "The tree was dirty, so I stashed it first to get a clean start." | `git stash` takes a peer's and the human's work too. Work additively or escalate (§9). |
 | "These files aren't mine, so I tidied them up." | Unrecognized is not stray. Leave them and keep going (§9). |
 | "Tests are slow and this change is obviously safe." | "Obviously safe" is a self-grade, and the author is not the judge. Run the gate (§10). |
