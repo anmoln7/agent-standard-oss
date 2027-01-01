@@ -3,7 +3,17 @@
 All notable changes to agent-standard are documented here. Versions follow
 `MAJOR.MINOR.PATCH`.
 
-## [Unreleased]
+## [0.14.0] - 2026-12-31
+
+`land-safely` now waits for CI, so a routine change no longer merges while its checks are
+still running. Before you upgrade:
+
+- **A run can take about 15 minutes longer.** If a script or an agent calls `land-safely`,
+  raise its time limit or run it in the background.
+- **More PRs wait for you.** Any failed check on the PR holds it, including one from an outside
+  service such as a preview deploy, and one you have not marked as required.
+- **You no longer need required checks for this.** GitHub offers them on private repos only
+  with a paid plan. Where you can turn them on, they also stop other people merging early.
 
 ### Changed
 
