@@ -3,7 +3,24 @@
 All notable changes to agent-standard are documented here. Versions follow
 `MAJOR.MINOR.PATCH`.
 
-## [Unreleased]
+## [0.13.0] - 2026-12-31
+
+`land-safely` could merge a change that broke `main`, and in some repos it merged without
+running any tests. This release fixes both and adds rules for several agents working at
+once. Before you upgrade:
+
+- **`land-safely` may run more of your scripts.** Besides npm `typecheck`, `test`, and `lint`,
+  it now runs an npm `verify` script and any executable `check.sh`, `tools/verify.sh`,
+  `scripts/verify.sh`, or `tests/run-tests.sh`. Check that none of them deploys or sends
+  anything.
+- **More PRs wait for you.** A code change in a repo where it finds no checks no longer merges
+  on its own.
+- **It can take longer, and can exit 1 after the PR is open.** If `main` moved, it runs your
+  checks again before merging. If they fail there, the PR waits for you.
+- **It replaces the branch's old commits when it pushes after a rebase,** and needs git 2.30
+  or newer.
+- **It still does not wait for CI.** Mark your CI checks as required on GitHub, or a routine
+  change can merge while they are running.
 
 ### Fixed
 
