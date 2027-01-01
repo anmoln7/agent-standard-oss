@@ -3,6 +3,15 @@
 All notable changes to agent-standard are documented here. Versions follow
 `MAJOR.MINOR.PATCH`.
 
+## [Unreleased]
+
+### Changed
+
+- **`land-safely` waits for CI before it merges,** for about 15 minutes at most. Failed CI, no
+  result, or CI that never starts leaves the PR open, labeled `needs-human`, and the command
+  exits 1. A repo with no CI on pull requests merges as before.
+- **`crew` agents fix a change whose CI failed,** not only one the reviewer blocked.
+
 ## [0.13.0] - 2026-12-31
 
 `land-safely` could merge a change that broke `main`, and in some repos it merged without

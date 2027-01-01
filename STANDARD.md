@@ -719,8 +719,9 @@ other adds a call to the old name. So when several agents work at once, they don
 3. sends a failure back to the agent that built it, and keeps the rest moving.
 
 GitHub's merge queue does this. Where you can't use it, `land-safely` covers one machine's
-agents: before it merges, it checks whether `main` moved, and if so rebases and tests again.
-It runs the repo's local tests and does not wait for CI, so make the CI checks required.
+agents: before it merges, it waits for CI to pass, checks whether `main` moved, and if so
+rebases and tests again. Make the CI checks required as well, so nobody else can merge
+early. GitHub offers that on public repos, and on private ones only with a paid plan.
 If the queue gets slow, test a few changes together, and split the group only when it fails.
 
 ---

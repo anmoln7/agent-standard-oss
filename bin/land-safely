@@ -16,8 +16,11 @@
 #   6. fake-green, then review by a second agent [auto, gate; a finding or no verdict = no auto-merge]
 #   7. >>> E2E + EVIDENCE                        [hand-off: /verify, capture screenshot/log]
 #   8. push + open PR via gh                     [auto]
-#   9. merge if routine, else leave for you      [auto; if main moved since step 3, the
-#      change is rebased and tested again first, and only that tested commit can merge]
+#   9. merge if routine, else leave for you      [auto; waits for CI on the PR. If main moved
+#      since step 3, the change is rebased and tested again first. Only the commit that
+#      passed can merge]
+#
+# Env: LAND_CI_POLL = seconds between looks at CI (default 10; it gives up after 90 looks).
 set -uo pipefail
 
 usage(){ echo "usage: land-safely [--dry-run] [--no-review] [-m \"commit subject\"] \"PR title\""; exit 1; }
@@ -197,12 +200,46 @@ verdict="$(echo "$risk_report" | tail -1)"
 echo ""
 echo "$risk_report" | sed 's/^/  /'
 
-# Other changes can land while this one is tested and reviewed, and two that pass alone can
-# fail together. So test again on top of the current default branch, up to 3 times.
+# Wait for CI on exactly this commit. One line back from GitHub: <commit> <state>.
+ci_passes(){
+  local sha line state looks=0 expect=""
+  sha="$(git rev-parse HEAD)"
+  # does any workflow start on pull requests? If so, silence means CI has not started.
+  ! grep -qsE '^ *(- *)?pull_request *:? *(#.*)?$|^on:.*[^_a-z]pull_request([^_a-z]|$)' .github/workflows/*.y*ml || expect=1
+  echo "  waiting for CI on the pull request…"
+  while [ "$looks" -lt 90 ]; do
+    looks=$((looks+1))
+    line="$(gh pr view "$branch_now" --json headRefOid,statusCheckRollup -q '.headRefOid + " " + (
+      [.statusCheckRollup[]? | (if (.status // "COMPLETED") != "COMPLETED" then "PENDING" else (.conclusion // .state // "PENDING") end)]
+      | if length == 0 then "none"
+        elif any(.[]; . != "SUCCESS" and . != "NEUTRAL" and . != "SKIPPED" and . != "PENDING" and . != "EXPECTED") then "failed"
+        elif any(.[]; . == "PENDING" or . == "EXPECTED") then "pending"
+        else "green" end)' 2>/dev/null)"
+    state="${line#* }"; [ "${line%% *}" = "$sha" ] || state="no answer"
+    case "$state" in
+      green)  echo "  ✓ CI passed"; return 0 ;;
+      failed) stale="CI FAILED"; return 1 ;;
+      # an outside service can take a few seconds to report in
+      none)   if [ -z "$expect" ] && [ "$looks" -ge 3 ]; then echo "  (no CI on this pull request)"; return 0; fi ;;
+    esac
+    sleep "${LAND_CI_POLL:-10}"
+  done
+  stale="CI GAVE NO RESULT"; return 1
+}
+
+# Other changes can land while this one is tested, reviewed, and run through CI, and two
+# that pass alone can fail together. So test again on top of the current default branch.
 catch_up(){
-  for _ in 1 2 3; do
+  local ci="" moves=0
+  while :; do
     git fetch -q origin "$default" || { stale="CANNOT FETCH $default"; return 1; }
-    ! git merge-base --is-ancestor "origin/$default" HEAD || return 0
+    if git merge-base --is-ancestor "origin/$default" HEAD; then
+      [ -z "$ci" ] || return 0
+      ci_passes || return 1
+      ci=1; continue   # CI takes minutes, so look at the default branch once more
+    fi
+    ci=""; moves=$((moves+1))
+    [ "$moves" -le 3 ] || { stale="$default KEEPS MOVING"; return 1; }
     echo "  $default moved since the checks ran: rebasing and testing again…"
     git rebase -q "origin/$default" || {
       git rebase --abort 2>/dev/null; stale="DOES NOT REBASE ONTO THE CURRENT $default"; return 1; }
@@ -210,7 +247,6 @@ catch_up(){
     ( checks ) || { stale="PASSES ALONE, FAILS ON THE CURRENT $default"; return 1; }
     push -q origin "$branch_now" || { stale="PUSH REFUSED AFTER THE REBASE"; return 1; }
   done
-  stale="$default KEEPS MOVING"; return 1
 }
 stale=""
 if [ "$verdict" = "routine" ] && [ -z "$hold" ] && ! catch_up; then
