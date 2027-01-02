@@ -201,8 +201,8 @@ bin/                               reusable agent-workflow scripts (bash, no dep
   repo-audit-notify                the same report as a macOS notification, for a weekly schedule
   secrets-audit                    full-history secret scan of a repo, not just staged
   absence-check                    prove a "not found" — zero hits ≠ absent off the repo's own surface
-  pr-risk / pr-approve             classify a change routine vs novel; gate merges;
-                                   sync GitHub-side approvals; list stale held PRs
+  pr-risk / pr-approve             classify a change routine vs novel; gate merges (you type
+                                   the PR number); sync GitHub-side approvals; list held PRs
   land-safely                      first-pass agent code to a clean reviewed PR
   agent-review                     a second agent reads the diff: PASS, BLOCK, or no verdict
   fake-green                       did the diff fix the failure, or hide it (skip, retry, `|| true`)?

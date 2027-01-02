@@ -3,6 +3,35 @@
 All notable changes to agent-standard are documented here. Versions follow
 `MAJOR.MINOR.PATCH`.
 
+## [Unreleased]
+
+An agent can no longer approve its own pull request by running `pr-approve`. Before you
+upgrade:
+
+- **`pr-approve` now asks you to type the PR number, at a terminal.** A script, a scheduled
+  job, or an agent's shell gets a refusal. Merging on GitHub and then running `pr-risk sync`
+  still works from anywhere.
+
+### Added
+
+- **`adopt --check` notes an `AGENTS.md` that is too long:** past 32 KiB, where Codex stops
+  reading by default, or over 8000 bytes and a quarter bigger than 90 days ago. The score
+  and `--json` don't change.
+- **§10: an agent's claim is not an approval.** Steps that approve, or that teach a gate what
+  to let through, need a person.
+- **§9: stop only what you started,** by process ID, never by name or port.
+- **§6: say what a change costs** next to what it fixes. The example `AGENTS.md` asks for it.
+
+### Fixed
+
+- **`pr-approve` merged without checking that a person ran it.** Two such runs also taught
+  `pr-risk` to merge that kind of change by itself.
+
+### Changed
+
+- **`crew` agents** are told to leave approving to a person, stop only their own processes,
+  and say what a change costs.
+
 ## [0.15.0] - 2027-01-01
 
 Agents now name the choices they make for you, so you can review those instead of every diff.

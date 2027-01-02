@@ -81,12 +81,16 @@ human review if novel). It first has a second agent review your diff. If that re
 blocks it, CI fails, or the change no longer passes on top of what others landed, fix that
 and run the same command again, at most twice; still blocked, stop and say what is left.
 It can take 30 minutes, so run it in the background and wait for it to finish.
-Do not push directly; do not edit unrelated files.
+Do not push directly; do not edit unrelated files. If the PR is left open, stop there:
+merging it or running pr-approve is a person's job.
+Stop only processes you started, by the process ID you saved, never by name or port.
 
 If you chose between real options and someone outside the code would notice, commit the
 change yourself before land-safely, with one line per choice in the message body:
   Decision: <choice>, not <other option>. Easy to undo.
 Write "Hard to undo." instead when it is. That leaves the PR open for a person.
+In the same message, say what the change costs, if anything: what got slower, what now
+behaves differently or is gone, and what you did not test.
 
 If the environment trips you up (a missing tool, a broken hook, a stale doc), log it
 even if you get past it, with no secrets in the text:

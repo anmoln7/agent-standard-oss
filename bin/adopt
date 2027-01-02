@@ -106,6 +106,26 @@ gate_compile(){
     || echo "$stack repo, but AGENTS.md \"Before shipping\" has no compile step — add a typecheck/build line (STANDARD.md §1)"
 }
 
+# Advisory only — NOT a scored check (§1, every line earns its place). Two things nobody
+# notices while adding one line at a time: the file passed the size where Codex stops
+# reading (32 KiB, its project_doc_max_bytes default), or it is over 8000 bytes and
+# grew by a quarter in 90 days.
+# Says nothing about growth without that much history, as in CI's shallow checkout.
+guide_size(){
+  [ -f AGENTS.md ] || return 0
+  local now old was
+  now="$(wc -c < AGENTS.md | tr -d ' ')"
+  [ "$now" -gt 32768 ] && echo "AGENTS.md is $now bytes; Codex stops reading at 32768, so the end is ignored (STANDARD.md §1)"
+  old="$(git rev-list -1 --before='90 days ago' HEAD -- AGENTS.md 2>/dev/null)"
+  [ -n "$old" ] || return 0
+  was="$(git cat-file -s "$old:./AGENTS.md" 2>/dev/null)" || return 0
+  # under 2000 it was a stub or a symlink, and filling one in is not bloat; under 8000
+  # it is still short, however fast it grew
+  [ "$was" -ge 2000 ] && [ "$now" -ge 8000 ] && [ $((now * 4)) -ge $((was * 5)) ] \
+    && echo "AGENTS.md grew from $was to $now bytes in 90 days; every session reads it all, so prune it (STANDARD.md §1)"
+  return 0
+}
+
 # Count fix-log entries missing a §2-required field. Advisory only — never
 # feeds the score. EXAMPLE-* are the shipped templates, not the repo's own
 # entries, so they don't count as drift.
@@ -260,6 +280,12 @@ scorecard(){
     if [ -n "$gc" ]; then
       echo ""
       echo "   ${DIM}note: $gc${RST}"
+    fi
+    # Advisory, non-scoring (§1): AGENTS.md is too long, or getting there.
+    local size; size="$(guide_size)"
+    if [ -n "$size" ]; then
+      echo ""
+      printf '%s\n' "$size" | sed "s/.*/   ${DIM}note: &${RST}/"
     fi
     # Advisory, non-scoring (§6): unpushed / unbacked work. Never affects the score.
     local push; push="$(push_state)"

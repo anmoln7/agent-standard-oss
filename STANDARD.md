@@ -281,7 +281,9 @@ follow irrelevant rules as carefully as relevant ones. Test lines both ways:
   proves nothing there. Move those into a hook or check instead.
 
 Prune when rules contradict each other, describe code that is gone, or a new model
-arrives (§10).
+arrives (§10). Nobody notices a file that grows one line at a time, so `adopt --check` says
+when a long `AGENTS.md` grew by a quarter in 90 days. It also says when the file passes 32 KiB,
+where Codex stops reading by default: rules past that point are silently ignored.
 
 ### One name per concept (domain language)
 
@@ -755,6 +757,11 @@ Decision: sign-in links expire after 15 minutes, not 24 hours. Easy to undo.
 
 A choice that needs more than a line gets a decision record (§2).
 
+**Say what the change costs, next to what it fixes.** In the same message, name what got
+slower, what now behaves differently or is gone, and what wasn't tested on a path people
+use. An agent reports the fix and leaves these out, so the person finds them later. If
+there is no cost, add nothing.
+
 ---
 
 ## 7. Deploy-account hygiene (multi-account setups)
@@ -856,6 +863,10 @@ are the state, context is scarce, and the user is not a polling target.
   that discards work. Each silently takes a peer's *uncommitted* changes. Files you
   don't recognize are not stray: **leave them and keep going**. A shared tree that
   genuinely blocks you is an escalation, not a cleanup job.
+- **Stop only what you started.** The process on port 3000 may be the human's running app
+  or another agent's test server. Save the process ID when you start something, and stop
+  that ID: never by name, by pattern, or by whatever holds the port. If a port is taken,
+  use another one. Before a restart nobody asked for, check what it would cut off.
 - **Autonomy is bounded by verification, not generation.** Generation is near-free;
   verification spends human attention, which doesn't scale. A loop earns more
   autonomy only when a cheap, unfakeable check (a type gate, a property test, a
@@ -938,6 +949,12 @@ writing, when a human takes over.
   person approves without looking. Let an allowlist, a sandbox, or a separate model that
   judges each command handle the routine ones, and keep the human for the gated actions
   below, where the question is rare enough to be read.
+- **An agent's claim is not an approval.** An agent may say a change is safe; a person, or a
+  rule a person set, decides. Check every step that approves something, or that teaches a
+  gate what to let through next time: if an agent can run it, the agent can widen its own
+  permissions. `pr-approve` makes a person type the PR number at a terminal. That stops
+  mistakes, not an agent set on getting past it, because agents usually share your login.
+  For a hard stop, give them their own account and require a review before merging.
 - **Snapshot before mutating data.** Before an agent changes live or shared data,
   take a backup and confirm it can be restored. Grant write access for that task
   only, and revoke it when the task ends. Code has `git revert`; a bad `UPDATE`
@@ -1114,6 +1131,8 @@ section on the right instead.
 | "It's just a bug fix, so there was nothing to decide." | If users will see different behavior, you picked it. Write the `Decision:` line (§6). |
 | "The tree was dirty, so I stashed it first to get a clean start." | `git stash` takes a peer's and the human's work too. Work additively or escalate (§9). |
 | "These files aren't mine, so I tidied them up." | Unrecognized is not stray. Leave them and keep going (§9). |
+| "The port was taken, so I killed what was on it." | That may be the human's app. Use another port; stop only what you started (§9). |
+| "I reviewed it and it's fine, so I approved it." | That's a claim. Approving is a person's job (§10). |
 | "Tests are slow and this change is obviously safe." | "Obviously safe" is a self-grade, and the author is not the judge. Run the gate (§10). |
 | "It's just flaky, I'll add a retry." | The retry keeps the bug and hides it. Reproduce it, then fix the cause (§10). |
 | "The output looks right, so it's done." | Looks-right is how slop ships. Verify against the contract (§10). |

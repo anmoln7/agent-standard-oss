@@ -92,8 +92,7 @@ case "$*" in
   "pr view no-such-pr"*)             exit 1 ;;
   "pr view"*"--json state"*)         [ "$MERGE" = refused ] && echo OPEN || echo MERGED ;;
   "pr view"*)                        printf 'o/app\t9\n' ;;
-  "pr merge no-such-pr"*)            exit 1 ;;
-  "pr merge"*)                       [ "$MERGE" = ok ] ;;
+  "pr merge"*)                       echo x >> "$HOME/merge-tried"; [ "$MERGE" = ok ] ;;
   "api repos/o/app/pulls/9/files"*)  printf 'added\tAGENTS.md\t5\tfalse\n' ;;
 esac
 GH
@@ -102,8 +101,24 @@ make_repo "$TMP/aporigin"
 cd "$TMP" && git clone -q "$TMP/aporigin" aprepo && cd aprepo || exit 1
 git switch -qc unrelated && mkdir -p .github/workflows && echo x > .github/workflows/d.yml
 git add -A && git commit -qm "unrelated local work"
-approve(){ # approve <merge outcome> <pr>  — each outcome gets its own learned log
-  HOME="$TMP/ap-$1-$2" MERGE="$1" PATH="$TMP/apshim:$PATH" "$BIN/pr-approve" "$2" >/dev/null 2>&1
+# Runs a command at a real terminal and types $TYPED into it: pr-approve wants a person.
+cat > "$TMP/at-terminal.py" <<'PY'
+import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+os.write(fd, os.environ["TYPED"].encode() + b"\n")
+try:
+    while os.read(fd, 1024):
+        pass
+except OSError:  # how Linux reports that the program closed the terminal
+    pass
+sys.exit(1 if os.waitpid(pid, 0)[1] else 0)
+PY
+approve(){ # approve <merge outcome> <pr> [typed]  — each outcome gets its own learned log
+  mkdir -p "$TMP/ap-$1-$2"
+  HOME="$TMP/ap-$1-$2" MERGE="$1" TYPED="${3:-9}" PATH="$TMP/apshim:$PATH" \
+    python3 "$TMP/at-terminal.py" "$BIN/pr-approve" "$2" >/dev/null 2>&1
 }
 learned(){ cut -f2 "$TMP/ap-$1-$2/.config/agent-standard/known-patterns.tsv" 2>/dev/null | sort | tr '\n' ' '; }
 approve refused 9 && no "a refused merge reported success" || ok "a refused merge exits nonzero"
@@ -117,6 +132,16 @@ approve undeleted 9 && [ "$(learned undeleted 9)" = "agent-instructions code-edi
 approve ok no-such-pr && no "an unknown PR reported success" || ok "an unknown PR exits nonzero"
 [ -z "$(learned ok no-such-pr)" ] && ok "an unknown PR teaches nothing from the current branch" \
                                   || no "an unknown PR taught: $(learned ok no-such-pr)"
+# An agent's shell has no terminal. Piping the right number in must not count as a person.
+mkdir -p "$TMP/ap-agent"
+echo 9 | HOME="$TMP/ap-agent" MERGE=ok PATH="$TMP/apshim:$PATH" "$BIN/pr-approve" 9 >"$TMP/ap-agent/out" 2>&1 \
+  && no "approved with no person there" || ok "with no person there, it refuses"
+[ ! -e "$TMP/ap-agent/merge-tried" ] && [ ! -s "$TMP/ap-agent/.config/agent-standard/known-patterns.tsv" ] \
+  && ok "and merges nothing, teaches nothing" || no "no person there, yet it merged or learned"
+grep -q "your own terminal" "$TMP/ap-agent/out" && ok "and says where to run it" || no "refusal does not say what to do"
+rm -rf "$TMP/ap-ok-9"
+approve ok 9 8 && no "the wrong number was accepted" || ok "typing another number refuses"
+[ ! -e "$TMP/ap-ok-9/merge-tried" ] && ok "and never asks GitHub to merge" || no "wrong number, yet it tried to merge"
 
 # ── wt: parallel hand-out must not share a worktree ──────────────────────────
 echo "wt:"
@@ -518,6 +543,30 @@ after_lvl="$("$BIN/adopt" --check --json 2>/dev/null | sed 's/.*"level":\([0-9]*
 [ "$before_lvl" = "$after_lvl" ] \
   && ok "push-state advisory does not change the score" || no "push state moved the level $before_lvl→$after_lvl"
 
+# ── adopt: AGENTS.md growth is said out loud, never scored ───────────────────
+echo "adopt (instruction size):"
+make_repo "$TMP/growrepo"; cd "$TMP/growrepo" || exit 1
+fill(){ head -c "$1" /dev/zero | tr '\0' 'x' > AGENTS.md; }   # an AGENTS.md of exactly $1 characters
+size_note(){ "$BIN/adopt" --check 2>/dev/null | grep -E 'note: AGENTS.md (grew|is)'; }
+days_ago(){ date -v-"$1"d +%Y-%m-%dT12:00:00 2>/dev/null || date -d "$1 days ago" +%Y-%m-%dT12:00:00; }
+fill 8000; git add -A
+GIT_AUTHOR_DATE="$(days_ago 120)" GIT_COMMITTER_DATE="$(days_ago 120)" git commit -qm "old guide"
+fill 9500;  [ -z "$(size_note)" ] && ok "a little growth says nothing" || no "noted small growth: $(size_note)"
+fill 12000; size_note | grep -q 'grew from 8000 to 12000' && ok "growing by half in 90 days is noted" \
+                                                          || no "growth not noted: '$(size_note)'"
+json="$("$BIN/adopt" --check --json 2>/dev/null)"
+fill 8000; [ "$json" = "$("$BIN/adopt" --check --json 2>/dev/null)" ] && ok "and never changes the score" || no "growth changed the score"
+fill 32768; size_note | grep -q 'Codex' && no "noted a file Codex reads whole" || ok "32 KiB exactly still fits"
+fill 32769; size_note | grep -q 'Codex' && ok "past 32 KiB: says Codex cuts it off" || no "over the Codex limit, not noted"
+make_repo "$TMP/shortguide"; cd "$TMP/shortguide" || exit 1
+fill 3000; git add -A
+GIT_AUTHOR_DATE="$(days_ago 120)" GIT_COMMITTER_DATE="$(days_ago 120)" git commit -qm "old guide"
+fill 5000; [ -z "$(size_note)" ] && ok "a short guide may grow fast" || no "nagged about a short guide: $(size_note)"
+fill 9000; [ -n "$(size_note)" ] && ok "until it is no longer short" || no "3000 to 9000 not noted"
+make_repo "$TMP/newguide"; cd "$TMP/newguide" || exit 1
+fill 3000; git add -A; git commit -qm "first guide"; fill 12000
+[ -z "$(size_note)" ] && ok "a guide first written this quarter is not growth" || no "a new guide was called growth: $(size_note)"
+
 # ── crew: CREW_MAX_PARALLEL caps a batch, remainder stays queued ─────────────
 echo "crew:"
 mkdir -p "$TMP/shim"
@@ -568,6 +617,10 @@ PATH="$TMP/shim:$PATH" "$BIN/crew" add "$TMP/crewrepo" "$obj" >/dev/null
   && ok "a multi-line objective is one task" || no "a multi-line objective was split"
 PATH="$TMP/shim:$PATH" "$BIN/crew" run >/dev/null 2>&1
 prompt="$(cat "$HOME"/.config/agent-standard/crew/*.prompt 2>/dev/null)"
+case "$prompt" in *"pr-approve"*"a person's job"*) ok "crew agents are told approving is a person's job" ;;
+  *) no "crew prompt does not say who approves" ;; esac
+case "$prompt" in *"processes you started"*) ok "crew agents are told to stop only what they started" ;;
+  *) no "crew prompt does not limit what agents stop" ;; esac
 case "$prompt" in "$obj"*) ok "the agent gets every line of it" ;; *) no "the agent got: $(echo "$prompt" | head -3)" ;; esac
 echo "$prompt" | grep -q 'land-safely -m "fix the parser" "fix the parser"' \
   && ok "its first line becomes the commit subject" || no "wrong commit subject in the prompt"

@@ -4,14 +4,28 @@
 #
 #   pr-approve <branch-or-pr>     # merge (squash) + learn the pattern
 #   pr-approve                    # acts on the current branch
+#
+# It asks you to type the PR number at a terminal. An agent's shell has none, so an agent
+# can't approve its own work by mistake. It is no defense against one that means to: agents
+# use your GitHub login.
 set -uo pipefail
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 ref="${1:-$(git symbolic-ref --short HEAD 2>/dev/null)}"
 
-echo "Approving $ref …"
-pr="$(gh pr view "$ref" --json number,url -q '"\(.url|split("/")[3:5]|join("/"))\t\(.number)"' 2>/dev/null)"
+if [ ! -t 0 ]; then
+  echo "pr-approve: a person has to approve this. Run it in your own terminal:  pr-approve $ref"
+  echo "  (or merge the PR on GitHub, then run: pr-risk sync)"
+  exit 1
+fi
+
+pr="$(gh pr view "$ref" --json number,url,title -q '[(.url|split("/")[3:5]|join("/")), .number, .title] | @tsv' 2>/dev/null)"
 [ -n "$pr" ] || { echo "  ⚠ no PR found for '$ref' — nothing merged, nothing learned."; exit 1; }
-repo="${pr%%$'\t'*}"; n="${pr##*$'\t'}"
+IFS=$'\t' read -r repo n title <<< "$pr"
+
+echo "$repo#$n  ${title:-}"
+printf 'Type %s to merge it: ' "$n"
+read -r typed
+[ "$typed" = "$n" ] || { echo "  not approved — nothing merged, nothing learned."; exit 1; }
 
 # gh also exits nonzero when the merge worked but the local branch could not be
 # deleted (checked out in a worktree), so on failure ask GitHub what happened.

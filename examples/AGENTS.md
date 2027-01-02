@@ -65,4 +65,5 @@ refactors, or anything that could leave `main` undeployable (per the house stand
 
 When you choose between real options that a user would notice, add a line to the commit
 message: `Decision: <choice>, not <other option>. Easy to undo.` If it is hard to undo, ask
-first.
+first. Also say what the change costs: what got slower, what now behaves differently, what
+you didn't test.
